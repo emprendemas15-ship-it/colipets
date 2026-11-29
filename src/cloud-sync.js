@@ -126,17 +126,25 @@
     }
 
     function storeLocalState(state, replace = false) {
+        let changed = false;
         if (replace) {
             for (let index = localStorage.length - 1; index >= 0; index -= 1) {
                 const key = localStorage.key(index);
-                if (key && appStateKey(key)) localStorage.removeItem(key);
+                if (key && appStateKey(key)) {
+                    localStorage.removeItem(key);
+                    changed = true;
+                }
             }
         }
         for (const [key, value] of Object.entries(state)) {
             if (!appStateKey(key)) continue;
             const serialized = JSON.stringify(value);
-            if (localStorage.getItem(key) !== serialized) localStorage.setItem(key, serialized);
+            if (localStorage.getItem(key) !== serialized) {
+                localStorage.setItem(key, serialized);
+                changed = true;
+            }
         }
+        if (changed) window.dispatchEvent(new Event('colipets-state-updated'));
     }
 
     function showAuthPanel(message = '') {
@@ -163,7 +171,7 @@
         await loadScript('./src/legacy/clean-baseline.js');
         await loadScript('./src/legacy/original-calculator.js');
         if (document.readyState === 'complete' && typeof window.onload === 'function') window.onload();
-        await loadScript('./src/app.js?v=17');
+        await loadScript('./src/app.js?v=22');
         if (document.readyState === 'complete') window.dispatchEvent(new Event('load'));
         appLoaded = true;
         authPanel.hidden = true;
@@ -304,7 +312,7 @@
             } catch (error) {
                 console.error('No se pudo preparar la cuenta de COLIPETS en Supabase:', error);
                 if (authPanelWasOpen) {
-                    showAuthPanel(`No se pudo conectar: ${error.message}. Comprueba la configuración de Supabase.`);
+                    showAuthPanel(`No se pudo preparar la sincronización: ${error.message}`);
                 } else {
                     showLocalMode(`No se pudo sincronizar: ${error.message}. Tus datos siguen en este dispositivo.`);
                 }
