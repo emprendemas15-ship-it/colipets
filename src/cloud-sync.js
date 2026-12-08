@@ -171,7 +171,7 @@
         await loadScript('./src/legacy/clean-baseline.js');
         await loadScript('./src/legacy/original-calculator.js');
         if (document.readyState === 'complete' && typeof window.onload === 'function') window.onload();
-        await loadScript('./src/app.js?v=23');
+        await loadScript('./src/app.js?v=24');
         if (document.readyState === 'complete') window.dispatchEvent(new Event('load'));
         appLoaded = true;
         authPanel.hidden = true;
@@ -245,6 +245,8 @@
             throw new Error('La cuenta inició sesión, pero aún no está autorizada para sincronizar. El administrador debe autorizarla en Supabase.');
         }
 
+        await loadApplication();
+
         const previousOwner = localStorage.getItem(ownerKey);
         if (previousOwner && previousOwner !== user.id) {
             const previousBackup = backupPrefix + previousOwner;
@@ -282,7 +284,6 @@
         signOutButton.hidden = false;
         authPanel.hidden = true;
         document.body.classList.remove('cloud-locked');
-        await loadApplication();
         subscribeToRemoteChanges(user.id);
     }
 
