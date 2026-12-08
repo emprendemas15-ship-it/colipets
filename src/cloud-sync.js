@@ -234,6 +234,17 @@
     }
 
     async function prepareUserState(user) {
+        const { data: syncOwner, error: ownerError } = await client
+            .from('colipets_sync_owner')
+            .select('user_id')
+            .maybeSingle();
+        if (ownerError) {
+            throw new Error(`No se pudo verificar la autorización de sincronización: ${ownerError.message}`);
+        }
+        if (!syncOwner || syncOwner.user_id !== user.id) {
+            throw new Error('La cuenta inició sesión, pero aún no está autorizada para sincronizar. El administrador debe autorizarla en Supabase.');
+        }
+
         const previousOwner = localStorage.getItem(ownerKey);
         if (previousOwner && previousOwner !== user.id) {
             const previousBackup = backupPrefix + previousOwner;
