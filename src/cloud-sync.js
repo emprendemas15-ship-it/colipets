@@ -171,7 +171,7 @@
         await loadScript('./src/legacy/clean-baseline.js');
         await loadScript('./src/legacy/original-calculator.js');
         if (document.readyState === 'complete' && typeof window.onload === 'function') window.onload();
-        await loadScript('./src/app.js?v=22');
+        await loadScript('./src/app.js?v=23');
         if (document.readyState === 'complete') window.dispatchEvent(new Event('load'));
         appLoaded = true;
         authPanel.hidden = true;
