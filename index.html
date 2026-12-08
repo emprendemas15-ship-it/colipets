@@ -217,10 +217,10 @@
     </main>
 
     <script src="./src/supabase-config.js" defer></script>
-    <script src="./src/cloud-sync.js" defer></script>
+    <script src="./src/cloud-sync.js?v=26" defer></script>
     <script>
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('./service-worker.js')
+            navigator.serviceWorker.register('./service-worker.js?v=26')
                 .catch(error => console.error('No se pudo registrar el service worker de COLIPETS:', error));
         }
     </script>

@@ -1,4 +1,4 @@
-const colipetsEmptyResetKey="__colipets_empty_reset_20261208_v3";
+const colipetsEmptyResetKey="__colipets_empty_reset_20261208_v4";
 const colipetsResetRequired=localStorage.getItem(colipetsEmptyResetKey)!=="1";
 if(colipetsResetRequired){
     const migrationMarker=localStorage.getItem("colipets_xlsm_migrated_sha256_v1");
