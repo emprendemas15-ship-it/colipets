@@ -89,9 +89,9 @@ let inventarioMP = JSON.parse(localStorage.getItem("taller_mp_vla")) || [];
                                                 <div class="rounded-xl border border-indigo-100 p-4">
                                                     <h4 class="text-xs font-bold uppercase tracking-wide text-indigo-600">Producto cotizado</h4>
                                                     <p class="mt-1 text-lg font-bold text-slate-900"><span data-campo="codigo"></span> — <span data-campo="detalle"></span></p>
-                                                    <div class="mt-4 overflow-x-auto rounded-lg border border-slate-200">
+                                                    <div class="erp-table-scroll mt-4 rounded-lg border border-slate-200">
                                                         <table class="w-full text-left text-xs">
-                                                            <thead class="bg-slate-100 uppercase text-slate-600"><tr><th class="p-2">Material</th><th class="p-2">Medidas</th><th class="p-2 text-right">Cantidad</th><th class="p-2 text-right">Valor</th></tr></thead>
+                                                            <thead class="bg-slate-100 uppercase text-slate-600"><tr><th scope="col" class="p-2">Material</th><th scope="col" class="p-2">Medidas</th><th scope="col" class="p-2 text-right">Cantidad</th><th scope="col" class="p-2 text-right">Valor</th></tr></thead>
                                                             <tbody id="cotizacionMateriales" class="divide-y divide-slate-100"></tbody>
                                                         </table>
                                                     </div>

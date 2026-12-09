@@ -73,6 +73,7 @@
         if (value && typeof value === 'object' && !Array.isArray(value)) {
             const catalogKeys = ['taller_pt_vla', 'taller_mp_vla', 'taller_nofab_v1', 'taller_clientes_v1'];
             const identity = value.id || value.operationId || value.numero ||
+                (key === 'colipets_balance_monthly_v1' ? value.period : '') ||
                 (catalogKeys.includes(key) ? value.codigo || value.nombre : '');
             if (identity) return String(identity);
         }
@@ -126,6 +127,17 @@
     }
 
     function storeLocalState(state, replace = false) {
+        const localBalances = JSON.parse(localStorage.getItem('colipets_balance_monthly_v1') || '[]');
+        if (Array.isArray(localBalances) && localBalances.length) {
+            const rules = window.COLIPETS_LEDGER_RULES;
+            if (!rules) throw new Error('No se cargaron las validaciones para proteger los periodos cerrados.');
+            rules.assertClosedPeriodIntegrity(
+                JSON.parse(localStorage.getItem('taller_movimientos_v1') || '[]'),
+                state.taller_movimientos_v1 || [],
+                localBalances,
+                state.colipets_balance_monthly_v1 || []
+            );
+        }
         let changed = false;
         if (replace) {
             for (let index = localStorage.length - 1; index >= 0; index -= 1) {
@@ -168,10 +180,10 @@
 
     async function loadApplication() {
         if (appLoaded) return;
-        await loadScript('./src/legacy/clean-baseline.js?v=30');
+        await loadScript('./src/legacy/clean-baseline.js?v=35');
         await loadScript('./src/legacy/original-calculator.js');
         if (document.readyState === 'complete' && typeof window.onload === 'function') window.onload();
-        await loadScript('./src/app.js?v=30');
+        await loadScript('./src/app.js?v=35');
         if (document.readyState === 'complete') window.dispatchEvent(new Event('load'));
         appLoaded = true;
         authPanel.hidden = true;
@@ -196,19 +208,29 @@
 
     async function syncNow() {
         if (!currentUserId) return;
-        setSyncStatus('Sincronizando…');
-        const { data, error } = await client.rpc('sync_colipets_app_state', {
-            p_data: collectLocalState()
-        });
-        if (error) throw new Error(error.message);
-        const savedState = Array.isArray(data) ? data[0] : data;
-        if (!savedState || !savedState.data) {
-            throw new Error('Supabase no devolvió el estado guardado de COLIPETS.');
-        }
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            setSyncStatus('Sincronizando…');
+            const requestState = collectLocalState();
+            const { data, error } = await client.rpc('sync_colipets_app_state', {
+                p_data: requestState
+            });
+            if (error) throw new Error(error.message);
+            const savedState = Array.isArray(data) ? data[0] : data;
+            if (!savedState || !savedState.data) {
+                throw new Error('Supabase no devolvió el estado guardado de COLIPETS.');
+            }
 
-        const merged = mergeState(collectLocalState(), savedState.data, true);
-        storeLocalState(merged);
-        setSyncStatus(`Sincronizado · ${new Date(savedState.updated_at).toLocaleTimeString()}`);
+            const latestLocalState = collectLocalState();
+            if (stableValue(latestLocalState) !== stableValue(requestState)) {
+                if (attempt < 2) continue;
+                throw new Error('Se siguieron registrando cambios durante la sincronización. No se aplicó una respuesta desactualizada; vuelve a intentar.');
+            }
+
+            const merged = mergeState(latestLocalState, savedState.data, true);
+            storeLocalState(merged);
+            setSyncStatus(`Sincronizado · ${new Date(savedState.updated_at).toLocaleTimeString()}`);
+            return;
+        }
     }
 
     function watchForLocalChanges() {

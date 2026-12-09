@@ -10,11 +10,12 @@ The public GitHub repository contains application source, not business spreadshe
 
 1. Create a Supabase project in South America (São Paulo) and keep its database password private.
 2. In the Supabase SQL Editor, run [`supabase/migrations/20261109000000_colipets_shared_state.sql`](./supabase/migrations/20261109000000_colipets_shared_state.sql). It creates the per-account state table, row-level security policies, an atomic merge function, and realtime updates.
-3. In **Project Settings → API**, copy the Project URL and the public `anon`/publishable key. Never use or publish the `service_role` or secret key in this browser app.
-4. In **Authentication → URL Configuration**, set the Site URL and redirect allow list to `https://emprendemas15-ship-it.github.io/colipets/`.
-5. In **Authentication → Providers → Email**, enable email/password sign-in and turn off **Confirm email**. This lets the owner create the account without access to an email inbox; use a syntactically valid email such as `colipets@gmail.com` and keep the password private.
-6. Run [`supabase/migrations/20261109000001_lock_colipets_sync_to_single_account.sql`](./supabase/migrations/20261109000001_lock_colipets_sync_to_single_account.sql). It locks cloud sync until an owner is explicitly authorized.
-7. Create the account from COLIPETS. Since **Confirm email** is off, it should sign in immediately without an email link. Then in the SQL Editor, authorize it by running the query below, replacing `EMAIL_DE_LA_CUENTA` with its email. Finally, disable **Allow new users to sign up** in the Supabase Auth settings. Do not share or put the account password in GitHub.
+3. Run [`supabase/migrations/20261209200800_protect_colipets_closed_periods.sql`](./supabase/migrations/20261209200800_protect_colipets_closed_periods.sql). It prevents updates from changing or removing closed monthly balances and their movements.
+4. In **Project Settings → API**, copy the Project URL and the public `anon`/publishable key. Never use or publish the `service_role` or secret key in this browser app.
+5. In **Authentication → URL Configuration**, set the Site URL and redirect allow list to `https://emprendemas15-ship-it.github.io/colipets/`.
+6. In **Authentication → Providers → Email**, enable email/password sign-in and turn off **Confirm email**. This lets the owner create the account without access to an email inbox; use a syntactically valid email such as `colipets@gmail.com` and keep the password private.
+7. Run [`supabase/migrations/20261109000001_lock_colipets_sync_to_single_account.sql`](./supabase/migrations/20261109000001_lock_colipets_sync_to_single_account.sql). It locks cloud sync until an owner is explicitly authorized.
+8. Create the account from COLIPETS. Since **Confirm email** is off, it should sign in immediately without an email link. Then in the SQL Editor, authorize it by running the query below, replacing `EMAIL_DE_LA_CUENTA` with its email. Finally, disable **Allow new users to sign up** in the Supabase Auth settings. Do not share or put the account password in GitHub.
 
    ```sql
    insert into public.colipets_sync_owner (singleton, user_id)
@@ -45,7 +46,7 @@ Use **Conteo físico** from either inventory section to reconcile products and r
 
 ## Importar el Excel de forma privada
 
-En **Copia de seguridad**, seleccione el paquete privado `COLIPETS-excel-import.json` para combinar los catálogos, clientes y movimientos históricos con los datos del navegador. La aplicación pública no incluye esos catálogos ni los datos de clientes. La importación es idempotente, crea una copia previa de recuperación, deja las existencias actuales en cero mediante ajustes físicos y reabre los cierres afectados. Los valores faltantes, códigos duplicados y dimensiones por verificar quedan señalados en **Conciliación de datos originales**; no se convierten silenciosamente en costos confiables.
+En **Copia de seguridad**, seleccione el paquete privado `COLIPETS-excel-import.json` para combinar los catálogos, clientes y movimientos históricos con los datos del navegador. La aplicación pública no incluye esos catálogos ni los datos de clientes. La importación es idempotente, crea una copia previa de recuperación y concilia existencias con ajustes físicos sin alterar balances cerrados ni sus movimientos; si el paquete requiere cambiar un periodo cerrado, se rechaza. Los valores faltantes, códigos duplicados y dimensiones por verificar quedan señalados en **Conciliación de datos originales**; no se convierten silenciosamente en costos confiables.
 
 El paquete y el libro de Excel contienen datos comerciales y de clientes: no se incluyen en el repositorio ni en el despliegue público. La app pedirá confirmación antes de importarlos. Si ya hay una sesión de sincronización activa, confirmar también enviará los datos a la cuenta Supabase autorizada; cancele la importación si no desea hacerlo.
 
@@ -55,12 +56,17 @@ El paquete y el libro de Excel contienen datos comerciales y de clientes: no se 
 - Manufacturing requires an active product with a saved materials plan and enough raw materials for the selected date. Each confirmed production order records its material consumption once. Purchases for resale add resale inventory; purchases of raw materials add material inventory.
 - Product and material selectors use the catalogs and fill related details and prices. Purchases require a catalog code for inventory items; an empty code is an operating expense.
 - Movement dates are limited to the first open monthly period. Save that month's balance before registering movements in the following month. Payments, refunds, and consignment settlements cannot predate their original transaction.
+- Closed monthly balances and their movements are immutable in the app and, after applying the closed-period migration, in Supabase. Backups and Excel imports that would change a closed period are rejected.
+- Closing a month also records its inventory valuation and cash balances for the management report, so later catalog or opening-cash changes do not rewrite those historical figures.
 - Required fields, positive quantities, valid totals, stock availability, and original transaction references are checked before a record is accepted.
+- Monthly cash outflows use the recorded payments (`cashOut`), not the full amount of a partially paid purchase; indirect labor is included in period costs. Receivables and unsettled consignments are calculated through the selected period end.
 
 ## Quotes
 
 Open **Cotizaciones** from the navigation menu. Add multiple active catalog products regardless of stock, or estimate a custom bed from a saved fabrication plan. Custom estimates use the selected dimensions and materials plus the catalog's material prices; missing or unreconciled costs are reported instead of silently treated as free. Suggested prices and quantities can be edited before saving. Quotes can be reopened and printed or saved as PDF, and they do not reserve stock, create inventory movements, or affect the monthly balance.
 
-If Supabase is unavailable, COLIPETS still opens in local mode. Local-only changes are not uploaded until you sign in. The PWA caches its app shell for offline access after the first successful visit. Export a COLIPETS backup before changing devices or accounts.
+If Supabase is unavailable, COLIPETS still opens in local mode. Local-only changes are not uploaded until you sign in. Sync responses are applied only when local data has not changed while the request was in flight; otherwise COLIPETS retries with the newer local state instead of applying an older snapshot. The PWA caches its app shell for offline access after the first successful visit. Export a COLIPETS backup before changing devices or accounts.
+
+The cost history is the source of truth for costs and prices saved by **COSTOS**. If a synchronized catalog snapshot contains older zero values, COLIPETS restores the latest saved cost record for that product (including archived products) without changing its inventory or history.
 
 The Excel workbook, `outputs/`, local Node modules, and spreadsheet-analysis scripts are intentionally excluded from GitHub by [`.gitignore`](./.gitignore).

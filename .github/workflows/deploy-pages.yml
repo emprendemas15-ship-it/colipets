@@ -38,6 +38,7 @@ jobs:
 
       - name: Build static PWA
         run: |
+          node --test tests/cloud-sync.test.cjs
           node --check src/cloud-sync.js
           node --check src/app.js
           node -e "const fs=require('node:fs');const m=JSON.parse(fs.readFileSync('manifest.webmanifest','utf8'));for(const icon of m.icons){if(!fs.existsSync(icon.src.replace(/^\\.\\//,'')))throw new Error('Missing PWA icon: '+icon.src)}"

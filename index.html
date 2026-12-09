@@ -171,15 +171,15 @@
                         <button type="submit" class="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-lg cursor-pointer">Guardar Material</button>
                     </form>
                 </div>
-                <div class="lg:col-span-2 overflow-x-auto">
+                <div class="erp-table-scroll lg:col-span-2">
                     <table class="w-full text-left border-collapse text-xs">
                         <thead>
                             <tr class="bg-slate-100 uppercase text-slate-600">
-                                <th class="p-2 border-b">Código</th>
-                                <th class="p-2 border-b">Detalle</th>
-                                <th class="p-2 border-b text-right">Precio Base</th>
-                                <th class="p-2 border-b text-right">Largo Base</th>
-                                <th class="p-2 border-b text-right">Ancho Base</th>
+                                <th scope="col" class="p-2 border-b">Código</th>
+                                <th scope="col" class="p-2 border-b">Detalle</th>
+                                <th scope="col" class="p-2 border-b text-right">Precio Base</th>
+                                <th scope="col" class="p-2 border-b text-right">Largo Base</th>
+                                <th scope="col" class="p-2 border-b text-right">Ancho Base</th>
                             </tr>
                         </thead>
                         <tbody id="tablaMP" class="divide-y divide-slate-200"></tbody>
@@ -194,16 +194,16 @@
                 <button onclick="registrarProductoTerminado()" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg cursor-pointer">ðŸ“¦ Registrar PT Actual</button>
             </div>
 
-            <div class="overflow-x-auto">
+            <div class="erp-table-scroll">
                 <table class="w-full text-left border-collapse text-xs">
                     <thead>
                         <tr class="bg-slate-100 uppercase text-slate-600">
-                            <th class="p-2 border-b">Código</th>
-                            <th class="p-2 border-b">Detalle</th>
-                            <th class="p-2 border-b text-right">Costo</th>
-                            <th class="p-2 border-b text-right">Mayorista</th>
-                            <th class="p-2 border-b text-right">Público</th>
-                            <th class="p-2 border-b text-right">Stock</th>
+                            <th scope="col" class="p-2 border-b">Código</th>
+                            <th scope="col" class="p-2 border-b">Detalle</th>
+                            <th scope="col" class="p-2 border-b text-right">Costo</th>
+                            <th scope="col" class="p-2 border-b text-right">Mayorista</th>
+                            <th scope="col" class="p-2 border-b text-right">Público</th>
+                            <th scope="col" class="p-2 border-b text-right">Stock</th>
                         </tr>
                     </thead>
                     <tbody id="tablaPT" class="divide-y divide-slate-200"></tbody>
@@ -217,10 +217,11 @@
     </main>
 
     <script src="./src/supabase-config.js" defer></script>
-    <script src="./src/cloud-sync.js?v=30" defer></script>
+    <script src="./src/ledger-rules.js?v=35" defer></script>
+    <script src="./src/cloud-sync.js?v=35" defer></script>
     <script>
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('./service-worker.js?v=30')
+            navigator.serviceWorker.register('./service-worker.js?v=35')
                 .catch(error => console.error('No se pudo registrar el service worker de COLIPETS:', error));
         }
     </script>

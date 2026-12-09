@@ -1,0 +1,226 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const ledgerRules = require('../src/ledger-rules.js');
+
+const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'cloud-sync.js'), 'utf8');
+const start = source.indexOf('    async function syncNow() {');
+const end = source.indexOf('\n    function watchForLocalChanges()', start);
+const mergeStart = source.indexOf('    function itemIdentity(value, key) {');
+const mergeEnd = source.indexOf('\n    function mergeState(', mergeStart);
+
+if (start < 0 || end < 0 || mergeStart < 0 || mergeEnd < 0) {
+    throw new Error('Could not locate syncNow or merge helpers in src/cloud-sync.js.');
+}
+
+const syncNowDeclaration = source.slice(start, end);
+const mergeHelpers = new Function(
+    'stableValue',
+    `${source.slice(mergeStart, mergeEnd)}\nreturn { itemIdentity, mergeValue };`
+)(value => JSON.stringify(value));
+
+test('sync retries instead of applying a snapshot older than local edits', async () => {
+    let localState = { taller_pt_vla: [{ codigo: 'QA-PT', costo: 0 }] };
+    let requestCount = 0;
+    let savedState;
+    const statuses = [];
+    const client = {
+        async rpc(name, { p_data }) {
+            assert.equal(name, 'sync_colipets_app_state');
+            requestCount += 1;
+            if (requestCount === 1) {
+                localState = { taller_pt_vla: [{ codigo: 'QA-PT', costo: 900 }] };
+            }
+            return {
+                data: [{ data: structuredClone(p_data), updated_at: '2026-12-09T12:00:00Z' }],
+                error: null
+            };
+        }
+    };
+    const collectLocalState = () => structuredClone(localState);
+    const stableValue = value => JSON.stringify(value);
+    const mergeState = (local, cloud, cloudIsAuthoritative) => ({
+        ...local,
+        ...cloud,
+        taller_pt_vla: cloudIsAuthoritative ? cloud.taller_pt_vla : local.taller_pt_vla
+    });
+    const syncNow = new Function(
+        'currentUserId',
+        'client',
+        'setSyncStatus',
+        'collectLocalState',
+        'stableValue',
+        'mergeState',
+        'storeLocalState',
+        `${syncNowDeclaration}\nreturn syncNow;`
+    )(
+        'qa-owner',
+        client,
+        message => statuses.push(message),
+        collectLocalState,
+        stableValue,
+        mergeState,
+        state => { savedState = state; localState = structuredClone(state); }
+    );
+
+    await syncNow();
+
+    assert.equal(requestCount, 2);
+    assert.equal(savedState.taller_pt_vla[0].costo, 900);
+    assert.equal(localState.taller_pt_vla[0].costo, 900);
+    assert.match(statuses.at(-1), /^Sincronizado/);
+});
+
+test('closed balances and their movements cannot be edited or removed', () => {
+    const closedBalance = { period: '2026-11', recaudo: 1200, fondoSiguiente: 900 };
+    const closedMovement = { id: 'm-1', type: 'venta', fecha: '2026-11-18', valor: 1200 };
+    const unchanged = () => ledgerRules.assertClosedPeriodIntegrity(
+        [closedMovement],
+        [closedMovement],
+        [closedBalance],
+        [closedBalance]
+    );
+
+    assert.equal(unchanged(), true);
+    assert.throws(() => ledgerRules.assertClosedPeriodIntegrity(
+        [closedMovement],
+        [{ ...closedMovement, void: true }],
+        [closedBalance],
+        [closedBalance]
+    ), /movimientos de 2026-11/);
+    assert.throws(() => ledgerRules.assertClosedPeriodIntegrity(
+        [closedMovement],
+        [],
+        [closedBalance],
+        [closedBalance]
+    ), /movimientos de 2026-11/);
+    assert.throws(() => ledgerRules.assertClosedPeriodIntegrity(
+        [closedMovement],
+        [{ id: 'm-2', type: 'venta', fecha: '2026-11-20', valor: 400 }],
+        [closedBalance],
+        [closedBalance]
+    ), /movimientos de 2026-11/);
+    assert.throws(() => ledgerRules.assertClosedPeriodIntegrity(
+        [closedMovement],
+        [closedMovement],
+        [closedBalance],
+        []
+    ), /balance cerrado de 2026-11/);
+    assert.equal(ledgerRules.assertClosedPeriodIntegrity(
+        [closedMovement],
+        [closedMovement],
+        [closedBalance],
+        [{ ...closedBalance, reportSnapshot: { stockValue: 500 } }]
+    ), true);
+    assert.throws(() => ledgerRules.assertClosedPeriodIntegrity(
+        [closedMovement],
+        [closedMovement],
+        [{ ...closedBalance, reportSnapshot: { stockValue: 500 } }],
+        [{ ...closedBalance, reportSnapshot: { stockValue: 600 } }]
+    ), /balance cerrado de 2026-11/);
+});
+
+test('balance snapshots merge by period without duplicating closed months', () => {
+    const snapshot = { period: '2026-12', recaudo: 29000, reportSnapshot: { stockValue: 62400 } };
+    const merged = mergeHelpers.mergeValue(
+        [snapshot],
+        [{ period: '2026-12', recaudo: 29000 }],
+        'colipets_balance_monthly_v1'
+    );
+
+    assert.equal(merged.length, 1);
+    assert.deepEqual(merged[0].reportSnapshot, snapshot.reportSnapshot);
+});
+
+test('only the first open period accepts dated movements', () => {
+    const closedPeriods = ['2026-11'];
+
+    assert.equal(ledgerRules.assertMovementPeriod('2026-12-09', '2026-12', closedPeriods), true);
+    assert.throws(() => ledgerRules.assertMovementPeriod('2026-11-30', '2026-12', closedPeriods), /2026-11 ya está cerrado/);
+    assert.throws(() => ledgerRules.assertMovementPeriod('2026-10-31', '2026-12', closedPeriods), /Solo se permiten movimientos/);
+    assert.throws(() => ledgerRules.assertMovementPeriod('2027-01-01', '2026-12', closedPeriods), /Solo se permiten movimientos/);
+});
+
+test('voiding an open-period operation cancels its linked effects and records its reason', () => {
+    const sourceMovements = [
+        { id: 'purchase', type: 'compraMP', fecha: '2026-12-08', codigo: 'MP-1', cantidad: 2, valor: 100, operationId: 'purchase-op' },
+        { id: 'payment', type: 'cashOut', fecha: '2026-12-08', ref: 'purchase', valor: 100, operationId: 'purchase-op' }
+    ];
+    const result = ledgerRules.prepareVoid(sourceMovements, 'purchase', {
+        openPeriod: '2026-12',
+        closedPeriods: ['2026-11'],
+        voidDate: '2026-12-09',
+        reason: 'Captura duplicada',
+        createId: () => 'void-1'
+    });
+
+    assert.deepEqual(result.slice(0, 2).map(item => item.void), [true, true]);
+    assert.deepEqual(result.slice(0, 2).map(item => item.voidReason), ['Captura duplicada', 'Captura duplicada']);
+    assert.deepEqual(result[2], {
+        id: 'void-1',
+        type: 'anulacion',
+        detalle: 'Anulación de compraMP: Captura duplicada',
+        ref: 'purchase',
+        originalMovementId: 'purchase',
+        originalDate: '2026-12-08',
+        originalType: 'compraMP',
+        reversedMovementIds: ['purchase', 'payment'],
+        motivo: 'Captura duplicada',
+        fecha: '2026-12-09',
+        valor: 0,
+        void: false
+    });
+    assert.deepEqual(sourceMovements.map(item => item.void), [undefined, undefined]);
+});
+
+test('closed-period voids and operations with unresolved dependents remain unchanged', () => {
+    const closedMovement = { id: 'sale', type: 'venta', fecha: '2026-11-20', valor: 500, cantidad: 1 };
+    const closedSource = [closedMovement];
+    assert.throws(() => ledgerRules.prepareVoid(closedSource, 'sale', {
+        openPeriod: '2026-12',
+        closedPeriods: ['2026-11'],
+        voidDate: '2026-12-09',
+        reason: 'Error',
+        createId: () => 'must-not-be-created'
+    }), /2026-11 ya está cerrado/);
+    assert.deepEqual(closedSource, [closedMovement]);
+
+    assert.throws(() => ledgerRules.prepareVoid([
+        { id: 'sale', type: 'venta', fecha: '2026-12-08', operationId: 'sale-op' },
+        { id: 'refund', type: 'devolucion_venta', fecha: '2026-12-09', ref: 'sale', operationId: 'refund-op' }
+    ], 'sale', {
+        openPeriod: '2026-12',
+        closedPeriods: [],
+        voidDate: '2026-12-09',
+        reason: 'Registro incorrecto',
+        createId: () => 'must-not-be-created'
+    }), /operaciones dependientes/);
+});
+
+test('closed-period validation rejects a replacement that removes protected movements', () => {
+    const closedMovement = { id: 'm-1', type: 'venta', fecha: '2026-11-18', valor: 1200 };
+    const closedBalance = { period: '2026-11', recaudo: 1200 };
+
+    assert.throws(() => ledgerRules.assertClosedPeriodIntegrity(
+        [closedMovement],
+        [],
+        [closedBalance],
+        [closedBalance]
+    ), /movimientos de 2026-11/);
+    assert.equal(ledgerRules.assertClosedPeriodIntegrity(
+        [closedMovement],
+        [closedMovement, { id: 'm-2', type: 'venta', fecha: '2026-12-01', valor: 300 }],
+        [closedBalance],
+        [closedBalance]
+    ), true);
+});
+
+test('consignment status is derived from live settlement entries without rewriting delivery history', () => {
+    const delivery = { id: 'delivery-1', type: 'consignacion_entrega', fecha: '2026-11-20', estado: 'Pagada' };
+    const voidedSettlement = { id: 'settlement-1', type: 'consignacion_pago', ref: delivery.id, void: true };
+
+    assert.equal(ledgerRules.consignmentStatus(delivery, [voidedSettlement]), 'Pendiente');
+    assert.equal(ledgerRules.consignmentStatus(delivery, [{ ...voidedSettlement, void: false }]), 'Pagada');
+    assert.equal(ledgerRules.consignmentStatus({ ...delivery, estado: 'Pendiente' }, []), 'Pendiente');
+});
