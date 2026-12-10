@@ -1,3 +1,5 @@
+begin;
+
 create or replace function public.colipets_protect_closed_periods()
 returns trigger
 language plpgsql
@@ -256,3 +258,5 @@ create trigger colipets_protect_closed_periods
     execute function public.colipets_protect_closed_periods();
 
 revoke all on function public.colipets_protect_closed_periods() from public, anon, authenticated;
+
+commit;

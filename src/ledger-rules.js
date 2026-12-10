@@ -355,6 +355,15 @@
         return delivery.estado || 'Pendiente';
     }
 
+    function consignmentActiveQuantity(delivery, movements) {
+        if (!delivery || delivery.type !== 'consignacion_entrega' || delivery.void) return 0;
+        const settlement = (Array.isArray(movements) ? movements : [])
+            .find(item => item && !item.void && item.ref === delivery.id &&
+                ['consignacion_pago', 'consignacion_devolucion'].includes(item.type));
+        if (settlement) return 0;
+        return Math.max(0, Number(delivery.cantidad) || 0);
+    }
+
     return {
         assertClosedPeriodIntegrity,
         assertMovementPeriod,
@@ -365,6 +374,7 @@
         receivableAt,
         calculateMonthlyBalance,
         prepareVoid,
-        consignmentStatus
+        consignmentStatus,
+        consignmentActiveQuantity
     };
 });

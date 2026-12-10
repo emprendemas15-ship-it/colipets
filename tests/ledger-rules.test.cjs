@@ -131,3 +131,14 @@ test('monthly balance carries forward the previous closed month fund', () => {
     assert.equal(balance.fondo, 3000);
     assert.equal(balance.fondoSiguiente, 3000);
 });
+
+test('consignment active quantity is per delivery and settlement voids restore it', () => {
+    const delivery = { id: 'delivery-1', type: 'consignacion_entrega', cantidad: 6, fecha: '2026-12-01' };
+    const settlement = { id: 'settlement-1', type: 'consignacion_pago', ref: delivery.id, cantidad: 6, fecha: '2026-12-02', void: false };
+
+    assert.equal(ledger.consignmentActiveQuantity(delivery, []), 6);
+    assert.equal(ledger.consignmentActiveQuantity(delivery, [settlement]), 0);
+    assert.equal(ledger.consignmentStatus(delivery, [settlement]), 'Pagada');
+    assert.equal(ledger.consignmentActiveQuantity(delivery, [{ ...settlement, void: true }]), 6);
+    assert.equal(ledger.consignmentStatus(delivery, [{ ...settlement, void: true }]), 'Pendiente');
+});
