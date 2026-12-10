@@ -118,6 +118,183 @@
         return true;
     }
 
+    function movementIsLiveThrough(movement, date) {
+        return Boolean(movement && !movement.void && typeof movement.fecha === 'string' && movement.fecha <= date);
+    }
+
+    function productStockAt(movements, code, date) {
+        const rows = (Array.isArray(movements) ? movements : [])
+            .filter(movement => movementIsLiveThrough(movement, date) && movement.codigo === code);
+        const incoming = new Set(['entradaPT', 'compraPT', 'saldoInicialPT', 'ajustePT', 'devolucion_venta_reintegro']);
+        const outgoing = new Set(['venta', 'credito', 'consignacion_pago']);
+        return rows.reduce((stock, movement) => {
+            const quantity = Number(movement.cantidad) || 0;
+            if (incoming.has(movement.type)) return stock + quantity;
+            if (outgoing.has(movement.type)) return stock - quantity;
+            return stock;
+        }, 0);
+    }
+
+    function materialStockAt(movements, code, date) {
+        const rows = (Array.isArray(movements) ? movements : [])
+            .filter(movement => movementIsLiveThrough(movement, date) && movement.codigo === code);
+        const incoming = new Set(['compraMP', 'saldoInicialMP', 'ajusteMP']);
+        return rows.reduce((stock, movement) => {
+            const quantity = Number(movement.cantidad) || 0;
+            if (incoming.has(movement.type)) return stock + quantity;
+            if (movement.type === 'consumoMP') return stock - quantity;
+            return stock;
+        }, 0);
+    }
+
+    function consignedStockAt(movements, code, date) {
+        const rows = (Array.isArray(movements) ? movements : [])
+            .filter(movement => movementIsLiveThrough(movement, date) && movement.codigo === code);
+        return rows.reduce((quantity, movement) => {
+            const amount = Number(movement.cantidad) || 0;
+            if (movement.type === 'consignacion_entrega') return quantity + amount;
+            if (movement.type === 'consignacion_pago' || movement.type === 'consignacion_devolucion') return quantity - amount;
+            return quantity;
+        }, 0);
+    }
+
+    function creditBalanceAt(movements, client, date) {
+        return (Array.isArray(movements) ? movements : [])
+            .filter(movement => movementIsLiveThrough(movement, date) && movement.cliente === client)
+            .reduce((balance, movement) => {
+                const amount = Number(movement.valor) || 0;
+                if (movement.type === 'credito') return balance + amount;
+                if (['abono', 'devolucion', 'devolucion_credito'].includes(movement.type)) return balance - amount;
+                return balance;
+            }, 0);
+    }
+
+    function receivableAt(movements, date, client) {
+        const rows = (Array.isArray(movements) ? movements : [])
+            .filter(movement => movementIsLiveThrough(movement, date));
+        const credits = rows
+            .filter(movement =>
+                (client === undefined || movement.cliente === client) &&
+                ['credito', 'abono', 'devolucion', 'devolucion_credito'].includes(movement.type)
+            )
+            .reduce((balance, movement) => {
+                const amount = Number(movement.valor) || 0;
+                return balance + (movement.type === 'credito' ? amount : -amount);
+            }, 0);
+        const settledDeliveries = new Set(
+            rows.filter(movement =>
+                ['consignacion_pago', 'consignacion_devolucion'].includes(movement.type) && movement.ref
+            ).map(movement => movement.ref)
+        );
+        const consignments = rows
+            .filter(movement =>
+                movement.type === 'consignacion_entrega' &&
+                (client === undefined || movement.cliente === client) &&
+                movement.id &&
+                !settledDeliveries.has(movement.id)
+            )
+            .reduce((balance, movement) => balance + (Number(movement.valor) || 0), 0);
+        return credits + consignments;
+    }
+
+    function endOfPeriod(month) {
+        const date = new Date(`${month}-01T12:00:00`);
+        date.setMonth(date.getMonth() + 1);
+        date.setDate(0);
+        return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    }
+
+    function previousMonth(month) {
+        const date = new Date(`${month}-01T12:00:00`);
+        date.setMonth(date.getMonth() - 1);
+        return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    function calculateMonthlyBalance(movements, month, balanceHistory, balanceInputs, settings, nofab) {
+        const ledger = Array.isArray(movements) ? movements : [];
+        const history = Array.isArray(balanceHistory) ? balanceHistory : [];
+        const inputs = balanceInputs && typeof balanceInputs === 'object' ? balanceInputs : {};
+        const resaleCatalog = Array.isArray(nofab) ? nofab : [];
+        const periodEnd = endOfPeriod(month);
+        const rows = ledger.filter(movement =>
+            movementIsLiveThrough(movement, periodEnd) &&
+            !movement.conteoFisico &&
+            movement.fecha >= `${month}-01`
+        );
+        const prior = history.find(balance => balance.period === previousMonth(month));
+        const input = inputs[month] || {};
+        const fondo = Number(input.fondoInicial ?? prior?.fondoSiguiente ?? settings?.fondoInicial) || 0;
+        const retiroPct = 20;
+        const total = items => items.reduce((sum, movement) => sum + (Number(movement.valor) || 0), 0);
+        const paymentType = movement => String(movement.medio || '').trim().toLocaleLowerCase('es-CO');
+        const validMethods = ['efectivo', 'transferencia'];
+        const cashRows = rows.filter(movement =>
+            (['venta', 'abono'].includes(movement.type) &&
+                (validMethods.includes(paymentType(movement)) || (movement.type === 'abono' && paymentType(movement) === 'otro'))) ||
+            ['consignacion_pago', 'otherIngreso'].includes(movement.type)
+        );
+        const efectivo = total(cashRows.filter(movement => paymentType(movement) === 'efectivo'));
+        const transferencias = total(cashRows.filter(movement => paymentType(movement) === 'transferencia'));
+        const otros = total(cashRows.filter(movement => !validMethods.includes(paymentType(movement))));
+        const recaudo = efectivo + transferencias + otros;
+        const disponible = fondo + recaudo;
+        const creditos = total(rows.filter(movement => movement.type === 'credito'));
+        const abonos = total(rows.filter(movement => movement.type === 'abono'));
+        const devoluciones = total(rows.filter(movement =>
+            ['devolucion', 'devolucion_credito', 'devolucion_venta'].includes(movement.type)
+        ));
+        const cartera = receivableAt(ledger, periodEnd);
+        const comprasMP = total(rows.filter(movement => movement.type === 'compraMP'));
+        const resaleRows = rows.filter(movement =>
+            movement.type === 'compraPT' || (movement.type === 'entradaPT' && movement.tipo === 'reventa')
+        );
+        const comprasReventa = resaleRows.reduce((sum, movement) =>
+            sum + (movement.type === 'entradaPT'
+                ? (Number(movement.precio ?? ((Number(movement.cantidad) || 0) ? (Number(movement.valor) || 0) / (Number(movement.cantidad) || 0) : 0)) || 0) * (Number(movement.cantidad) || 0)
+                : Number(movement.valor) || 0), 0);
+        const costosFijosNoFabricados = resaleRows.reduce((sum, movement) =>
+            sum + (Number(movement.cantidad) || 0) *
+                (Number(resaleCatalog.find(item => item.codigo === movement.codigo)?.costoFijo) || 0), 0);
+        const gastos = total(rows.filter(movement => movement.type === 'gasto'));
+        const laborIndirecta = total(rows.filter(movement => movement.type === 'manoObraIndirecta'));
+        const fabricacion = comprasMP;
+        const pagos = total(rows.filter(movement => movement.type === 'cashOut'));
+        const cajaFinal = disponible - pagos;
+        const retiro = recaudo * retiroPct / 100;
+        const fondoSiguiente = cajaFinal - retiro;
+        const entriesBad = rows.filter(movement =>
+            movement.type === 'entradaPT' &&
+            (!movement.codigo || !movement.detalle || (Number(movement.cantidad) || 0) <= 0 || (Number(movement.precio) || 0) < 0)
+        );
+        const salesBad = rows.filter(movement =>
+            movement.type === 'venta' &&
+            (!movement.codigo || !movement.detalle || (Number(movement.cantidad) || 0) <= 0 ||
+                (Number(movement.precio) || 0) < 0 || (Number(movement.descuento) || 0) < 0 ||
+                !validMethods.includes(paymentType(movement)))
+        );
+        const creditsBad = rows.filter(movement =>
+            (movement.type === 'credito' &&
+                (!movement.codigo || !movement.detalle || (Number(movement.cantidad) || 0) <= 0 || (Number(movement.valor) || 0) <= 0)) ||
+            (movement.type === 'abono' && ((Number(movement.valor) || 0) <= 0 || !movement.medio))
+        );
+        const expensesBad = rows.filter(movement =>
+            (['compraMP', 'compraPT', 'gasto'].includes(movement.type) && (Number(movement.valor) || 0) <= 0) ||
+            (movement.type === 'compraMP' && (!movement.codigo || (Number(movement.cantidad) || 0) <= 0)) ||
+            (movement.type === 'gasto' && !movement.categoria)
+        );
+        const incompleteCount = entriesBad.length + salesBad.length + creditsBad.length + expensesBad.length;
+        const estado = incompleteCount ? 'BLOQUEADO - REVISAR CAPTURA' : 'OK - PUEDE CONTINUAR';
+        const paymentRows = rows.filter(movement =>
+            movement.type === 'cashOut' && (Number(movement.valor) || 0) > 0
+        );
+        return {
+            period: month, fondo, retiroPct, efectivo, transferencias, otros, recaudo, disponible,
+            creditos, abonos, devoluciones, cartera, fabricacion, comprasMP, comprasReventa,
+            costosFijosNoFabricados, gastos, laborIndirecta, pagos, cajaFinal, retiro, fondoSiguiente,
+            rows, cashRows, paymentRows, entriesBad, salesBad, creditsBad, expensesBad, incompleteCount, estado
+        };
+    }
+
     function prepareVoid(movements, movementId, options) {
         const source = Array.isArray(movements) ? movements : [];
         const movement = source.find(item => item && item.id === movementId);
@@ -178,5 +355,16 @@
         return delivery.estado || 'Pendiente';
     }
 
-    return { assertClosedPeriodIntegrity, assertMovementPeriod, prepareVoid, consignmentStatus };
+    return {
+        assertClosedPeriodIntegrity,
+        assertMovementPeriod,
+        productStockAt,
+        materialStockAt,
+        consignedStockAt,
+        creditBalanceAt,
+        receivableAt,
+        calculateMonthlyBalance,
+        prepareVoid,
+        consignmentStatus
+    };
 });

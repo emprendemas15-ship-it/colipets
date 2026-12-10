@@ -60,6 +60,11 @@ El paquete y el libro de Excel contienen datos comerciales y de clientes: no se 
 - Closing a month also records its inventory valuation and cash balances for the management report, so later catalog or opening-cash changes do not rewrite those historical figures.
 - Required fields, positive quantities, valid totals, stock availability, and original transaction references are checked before a record is accepted.
 - Monthly cash outflows use the recorded payments (`cashOut`), not the full amount of a partially paid purchase; indirect labor is included in period costs. Receivables and unsettled consignments are calculated through the selected period end.
+- The customer list, dashboard, monthly balance, and management report share the same historical receivable calculation. Abono validation remains limited to credit balances and cannot consume an unsettled consignment.
+
+## Regression tests
+
+Run `node --test` to exercise synchronization, closed-period protections, inventory movement effects, customer receivables, and monthly cash/balance calculations.
 
 ## Quotes
 
