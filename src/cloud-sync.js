@@ -255,11 +255,18 @@
         hooksInstalled = true;
     }
 
-    async function prepareUserState(user) {
-        const { data: syncOwner, error: ownerError } = await client
-            .from('colipets_sync_owner')
-            .select('user_id')
-            .maybeSingle();
+    async function loadUserSnapshot(user) {
+        const [ownerResult, stateResult] = await Promise.all([
+            client
+                .from('colipets_sync_owner')
+                .select('user_id')
+                .maybeSingle(),
+            client
+                .from('colipets_app_state')
+                .select('data')
+                .maybeSingle()
+        ]);
+        const { data: syncOwner, error: ownerError } = ownerResult;
         if (ownerError) {
             throw new Error(`No se pudo verificar la autorización de sincronización: ${ownerError.message}`);
         }
@@ -267,7 +274,15 @@
             throw new Error('La cuenta inició sesión, pero aún no está autorizada para sincronizar. El administrador debe autorizarla en Supabase.');
         }
 
+        const { data: savedState, error } = stateResult;
+        if (error) throw new Error(error.message);
+        return savedState;
+    }
+
+    async function prepareUserState(user) {
         await loadApplication();
+        if (!authPanel.hidden) setAuthMessage('Verificando autorización y datos…');
+        const savedState = await loadUserSnapshot(user);
 
         const previousOwner = localStorage.getItem(ownerKey);
         if (previousOwner && previousOwner !== user.id) {
@@ -281,15 +296,10 @@
             if (userBackup) storeLocalState(JSON.parse(userBackup));
         }
 
-        const { data: savedState, error } = await client
-            .from('colipets_app_state')
-            .select('data')
-            .maybeSingle();
-        if (error) throw new Error(error.message);
-
         const merged = mergeState(collectLocalState(), savedState?.data || {});
         storeLocalState(merged);
         currentUserId = user.id;
+        if (!authPanel.hidden) setAuthMessage('Guardando la sincronización inicial…');
         const { error: syncError } = await client.rpc('sync_colipets_app_state', {
             p_data: merged
         });
@@ -375,7 +385,7 @@
             event.preventDefault();
             const email = authForm.elements.email.value.trim();
             const password = authForm.elements.password.value;
-            setAuthMessage('Iniciando sesión…');
+            setAuthMessage('Validando credenciales…');
             try {
                 const { data, error } = await client.auth.signInWithPassword({ email, password });
                 if (error) {

@@ -15,10 +15,83 @@ if (start < 0 || end < 0 || mergeStart < 0 || mergeEnd < 0) {
 }
 
 const syncNowDeclaration = source.slice(start, end);
+const snapshotStart = source.indexOf('    async function loadUserSnapshot(user) {');
+const snapshotEnd = source.indexOf('\n    async function prepareUserState', snapshotStart);
+if (snapshotStart < 0 || snapshotEnd < 0) {
+    throw new Error('Could not locate loadUserSnapshot in src/cloud-sync.js.');
+}
+const snapshotDeclaration = source.slice(snapshotStart, snapshotEnd);
 const mergeHelpers = new Function(
     'stableValue',
     `${source.slice(mergeStart, mergeEnd)}\nreturn { itemIdentity, mergeValue };`
 )(value => JSON.stringify(value));
+
+test('login checks account ownership and saved state concurrently', async () => {
+    const calls = [];
+    const resolveRequest = {};
+    const client = {
+        from(table) {
+            return {
+                select(column) {
+                    calls.push({ table, column });
+                    return {
+                        maybeSingle() {
+                            return new Promise(resolve => { resolveRequest[table] = resolve; });
+                        }
+                    };
+                }
+            };
+        }
+    };
+    const loadUserSnapshot = new Function(
+        'client',
+        `${snapshotDeclaration}\nreturn loadUserSnapshot;`
+    )(client);
+    const pending = loadUserSnapshot({ id: 'authorized-user' });
+
+    assert.deepEqual(calls, [
+        { table: 'colipets_sync_owner', column: 'user_id' },
+        { table: 'colipets_app_state', column: 'data' }
+    ]);
+
+    resolveRequest.colipets_sync_owner({
+        data: { user_id: 'authorized-user' },
+        error: null
+    });
+    resolveRequest.colipets_app_state({
+        data: { data: { taller_pt_vla: [] } },
+        error: null
+    });
+
+    assert.deepEqual(await pending, { data: { taller_pt_vla: [] } });
+});
+
+test('login rejects a user who is not the authorized sync owner', async () => {
+    const client = {
+        from(table) {
+            return {
+                select() {
+                    return {
+                        async maybeSingle() {
+                            return table === 'colipets_sync_owner'
+                                ? { data: { user_id: 'other-user' }, error: null }
+                                : { data: { data: { taller_pt_vla: [] } }, error: null };
+                        }
+                    };
+                }
+            };
+        }
+    };
+    const loadUserSnapshot = new Function(
+        'client',
+        `${snapshotDeclaration}\nreturn loadUserSnapshot;`
+    )(client);
+
+    await assert.rejects(
+        loadUserSnapshot({ id: 'unauthorized-user' }),
+        /aún no está autorizada para sincronizar/
+    );
+});
 
 test('sync retries instead of applying a snapshot older than local edits', async () => {
     let localState = { taller_pt_vla: [{ codigo: 'QA-PT', costo: 0 }] };
