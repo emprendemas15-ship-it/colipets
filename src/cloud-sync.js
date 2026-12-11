@@ -11,6 +11,7 @@
     const signOutButton = document.getElementById('colipetsSignOut');
     const ownerKey = '__colipets_cloud_owner';
     const backupPrefix = '__colipets_local_backup:';
+    const tombstonesKey = 'colipets_sync_tombstones_v1';
     // This idempotency marker is intentionally stored as a raw string by the
     // Excel importer, so it must never be parsed or uploaded as app JSON.
     const reservedStateKeys = new Set([ownerKey, 'colipets_xlsm_migrated_sha256_v1', 'colipets_migration_issues_v1']);
@@ -112,6 +113,26 @@
         return cloudValue === undefined ? localValue : cloudValue;
     }
 
+    function applyTombstones(state) {
+        const tombstones = Array.isArray(state[tombstonesKey]) ? state[tombstonesKey] : [];
+        const deletedByKey = new Map();
+        for (const tombstone of tombstones) {
+            if (!tombstone || typeof tombstone.key !== 'string' || typeof tombstone.identity !== 'string') continue;
+            if (!appStateKey(tombstone.key) || tombstone.key === tombstonesKey) continue;
+            if (!deletedByKey.has(tombstone.key)) deletedByKey.set(tombstone.key, new Set());
+            deletedByKey.get(tombstone.key).add(tombstone.identity);
+        }
+
+        if (!deletedByKey.size) return state;
+        const filtered = { ...state };
+        for (const [key, values] of Object.entries(state)) {
+            const deletedIdentities = deletedByKey.get(key);
+            if (!deletedIdentities || !Array.isArray(values)) continue;
+            filtered[key] = values.filter(value => !deletedIdentities.has(itemIdentity(value, key)));
+        }
+        return filtered;
+    }
+
     function mergeState(localState, cloudState, cloudIsAuthoritative = false) {
         const merged = { ...localState };
         for (const [key, cloudValue] of Object.entries(cloudState || {})) {
@@ -123,7 +144,7 @@
                 ? mergeValue(merged[key], cloudValue, key)
                 : cloudValue;
         }
-        return merged;
+        return applyTombstones(merged);
     }
 
     function storeLocalState(state, replace = false) {
@@ -180,10 +201,10 @@
 
     async function loadApplication() {
         if (appLoaded) return;
-        await loadScript('./src/legacy/clean-baseline.js?v=41');
+        await loadScript('./src/legacy/clean-baseline.js?v=42');
         await loadScript('./src/legacy/original-calculator.js');
         if (document.readyState === 'complete' && typeof window.onload === 'function') window.onload();
-        await loadScript('./src/app.js?v=41');
+        await loadScript('./src/app.js?v=42');
         if (document.readyState === 'complete') window.dispatchEvent(new Event('load'));
         appLoaded = true;
         authPanel.hidden = true;

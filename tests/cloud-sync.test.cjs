@@ -5,10 +5,17 @@ const test = require('node:test');
 const ledgerRules = require('../src/ledger-rules.js');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'cloud-sync.js'), 'utf8');
+const tombstoneMigration = fs.readFileSync(path.join(
+    __dirname,
+    '..',
+    'supabase',
+    'migrations',
+    '20261211161000_prevent_colipets_sync_resurrection.sql'
+), 'utf8');
 const start = source.indexOf('    async function syncNow() {');
 const end = source.indexOf('\n    function watchForLocalChanges()', start);
 const mergeStart = source.indexOf('    function itemIdentity(value, key) {');
-const mergeEnd = source.indexOf('\n    function mergeState(', mergeStart);
+const mergeEnd = source.indexOf('\n    function storeLocalState(', mergeStart);
 
 if (start < 0 || end < 0 || mergeStart < 0 || mergeEnd < 0) {
     throw new Error('Could not locate syncNow or merge helpers in src/cloud-sync.js.');
@@ -23,8 +30,10 @@ if (snapshotStart < 0 || snapshotEnd < 0) {
 const snapshotDeclaration = source.slice(snapshotStart, snapshotEnd);
 const mergeHelpers = new Function(
     'stableValue',
-    `${source.slice(mergeStart, mergeEnd)}\nreturn { itemIdentity, mergeValue };`
-)(value => JSON.stringify(value));
+    'appStateKey',
+    'tombstonesKey',
+    `${source.slice(mergeStart, mergeEnd)}\nreturn { itemIdentity, mergeValue, applyTombstones, mergeState };`
+)(value => JSON.stringify(value), key => key.startsWith('taller_') || key.startsWith('colipets_'), 'colipets_sync_tombstones_v1');
 
 test('login checks account ownership and saved state concurrently', async () => {
     const calls = [];
@@ -204,6 +213,42 @@ test('balance snapshots merge by period without duplicating closed months', () =
 
     assert.equal(merged.length, 1);
     assert.deepEqual(merged[0].reportSnapshot, snapshot.reportSnapshot);
+});
+
+test('cloud tombstones discard stale local records while preserving unrelated records', () => {
+    const tombstones = [
+        { id: 'taller_movimientos_v1:deleted-movement', key: 'taller_movimientos_v1', identity: 'deleted-movement' },
+        { id: 'colipets_cost_records_v1:deleted-cost', key: 'colipets_cost_records_v1', identity: 'deleted-cost' },
+        { id: 'taller_pt_vla:QAPT20261209', key: 'taller_pt_vla', identity: 'QAPT20261209' }
+    ];
+    const merged = mergeHelpers.mergeState({
+        taller_movimientos_v1: [{ id: 'deleted-movement' }, { id: 'live-movement' }],
+        colipets_cost_records_v1: [{ id: 'deleted-cost' }, { id: 'live-cost' }],
+        taller_pt_vla: [{ codigo: 'QAPT20261209' }, { codigo: 'LIVE-PT' }]
+    }, {
+        colipets_sync_tombstones_v1: tombstones
+    });
+
+    assert.deepEqual(merged.taller_movimientos_v1, [{ id: 'live-movement' }]);
+    assert.deepEqual(merged.colipets_cost_records_v1, [{ id: 'live-cost' }]);
+    assert.deepEqual(merged.taller_pt_vla, [{ codigo: 'LIVE-PT' }]);
+    assert.deepEqual(merged.colipets_sync_tombstones_v1, tombstones);
+});
+
+test('Postgres sync filters all cleaned QA identities using persistent tombstones', () => {
+    const cleanupEntries = [...tombstoneMigration.matchAll(
+        /\('(taller_movimientos_v1|taller_pt_vla|colipets_cost_records_v1)', '([^']+)'\)/g
+    )];
+    const movementEntries = cleanupEntries.filter(([, key]) => key === 'taller_movimientos_v1');
+
+    assert.equal(movementEntries.length, 28);
+    assert.equal(cleanupEntries.length, 30);
+    assert.match(tombstoneMigration, /create or replace function public\.colipets_filter_deleted_records/);
+    assert.match(
+        tombstoneMigration,
+        /public\.colipets_filter_deleted_records\(\s*public\.colipets_merge_json\(v_current, p_data\)\s*\)/
+    );
+    assert.match(tombstoneMigration, /grant execute on function public\.sync_colipets_app_state\(jsonb\) to authenticated/);
 });
 
 test('only the first open period accepts dated movements', () => {

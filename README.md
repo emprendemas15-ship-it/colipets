@@ -16,6 +16,7 @@ The public GitHub repository contains application source, not business spreadshe
 6. In **Authentication → Providers → Email**, enable email/password sign-in and turn off **Confirm email**. This lets the owner create the account without access to an email inbox; use a syntactically valid email such as `colipets@gmail.com` and keep the password private.
 7. Run [`supabase/migrations/20261109000001_lock_colipets_sync_to_single_account.sql`](./supabase/migrations/20261109000001_lock_colipets_sync_to_single_account.sql). It locks cloud sync until an owner is explicitly authorized.
 8. Create the account from COLIPETS. Since **Confirm email** is off, it should sign in immediately without an email link. Then in the SQL Editor, authorize it by running the query below, replacing `EMAIL_DE_LA_CUENTA` with its email. Finally, disable **Allow new users to sign up** in the Supabase Auth settings. Do not share or put the account password in GitHub.
+9. Run [`supabase/migrations/20261211161000_prevent_colipets_sync_resurrection.sql`](./supabase/migrations/20261211161000_prevent_colipets_sync_resurrection.sql). It applies persistent deletion tombstones in PostgreSQL so stale offline clients cannot re-add removed records.
 
    ```sql
    insert into public.colipets_sync_owner (singleton, user_id)
@@ -40,7 +41,7 @@ The workflow writes the public client configuration only into the generated Page
 
 ## Data and offline use
 
-COLIPETS opens directly in local mode, and its data stays on that device unless you choose **Sincronizar entre dispositivos** and sign in. With an authorized session, changes sync automatically after edits and are retried every minute while the app is open; realtime updates bring in changes from other devices. Only the account explicitly authorized in `colipets_sync_owner` can use cloud sync; all other accounts are denied by row-level security. On the first sign-in, existing `taller_*` and `colipets_*` app data in that browser is merged into the account. Catalog entries merge by code and movements by ID; cloud values win if the same record differs. Use the same account on each device.
+COLIPETS opens directly in local mode, and its data stays on that device unless you choose **Sincronizar entre dispositivos** and sign in. With an authorized session, changes sync automatically after edits and are retried every minute while the app is open; realtime updates bring in changes from other devices. Only the account explicitly authorized in `colipets_sync_owner` can use cloud sync; all other accounts are denied by row-level security. On the first sign-in, existing `taller_*` and `colipets_*` app data in that browser is merged into the account. Catalog entries merge by code and movements by ID; cloud values win if the same record differs. Persistent tombstones are applied during client merges and again in the PostgreSQL sync function, so deleted records in an offline snapshot cannot be uploaded again. Apply the tombstone migration before reconnecting older clients. Use the same account on each device.
 
 During sign-in, COLIPETS checks the authorized account and reads its saved state concurrently, then writes the initial merged state before reporting that synchronization is ready.
 
