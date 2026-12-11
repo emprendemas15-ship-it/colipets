@@ -42,6 +42,8 @@ The workflow writes the public client configuration only into the generated Page
 
 COLIPETS opens directly in local mode, and its data stays on that device unless you choose **Sincronizar entre dispositivos** and sign in. With an authorized session, changes sync automatically after edits and are retried every minute while the app is open; realtime updates bring in changes from other devices. Only the account explicitly authorized in `colipets_sync_owner` can use cloud sync; all other accounts are denied by row-level security. On the first sign-in, existing `taller_*` and `colipets_*` app data in that browser is merged into the account. Catalog entries merge by code and movements by ID; cloud values win if the same record differs. Use the same account on each device.
 
+During sign-in, COLIPETS checks the authorized account and reads its saved state concurrently, then writes the initial merged state before reporting that synchronization is ready.
+
 Use **Conteo físico** from either inventory section to reconcile products and raw materials. Enter only the items counted; blank fields are left unchanged. These stock-only adjustments are excluded from the monthly balance.
 
 ## Importar el Excel de forma privada
