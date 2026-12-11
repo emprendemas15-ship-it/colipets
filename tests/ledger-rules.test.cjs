@@ -57,6 +57,26 @@ test('credit and consignment receivables respect client, void, and historical cu
     assert.equal(ledger.receivableAt(movements, '2026-12-31', 'Ana'), 700);
 });
 
+test('a partially paid credit return cancels debt and refunds only the amount already collected', () => {
+    const movements = [
+        { id: 'credit', type: 'credito', cliente: 'QA', valor: 21957, cantidad: 1, fecha: '2026-12-10' },
+        { id: 'advance', type: 'abono', cliente: 'QA', valor: 10000, medio: 'Efectivo', fecha: '2026-12-10' },
+        { id: 'return', type: 'devolucion_credito', ref: 'credit', cliente: 'QA', valor: 21957, deudaAplicada: 11957, cantidad: 1, fecha: '2026-12-10' },
+        { id: 'refund', type: 'cashOut', ref: 'credit', categoria: 'devolucion_credito', valor: 10000, fecha: '2026-12-10' }
+    ];
+
+    assert.equal(ledger.creditBalanceAt(movements, 'QA', '2026-12-31'), 0);
+    assert.equal(ledger.receivableAt(movements, '2026-12-31', 'QA'), 0);
+
+    const balance = ledger.calculateMonthlyBalance(movements, '2026-12', [], {}, { fondoInicial: 0 }, []);
+    assert.equal(balance.creditos, 21957);
+    assert.equal(balance.abonos, 10000);
+    assert.equal(balance.devoluciones, 11957);
+    assert.equal(balance.pagos, 10000);
+    assert.equal(balance.cajaFinal, 0);
+    assert.equal(balance.cartera, 0);
+});
+
 test('monthly balance reconciles collections, refunds, payables, and pending consignments', () => {
     const movements = [
         { id: 'sale', type: 'venta', codigo: 'PT-1', detalle: 'Producto', cantidad: 2, precio: 1000, descuento: 0, costoUnit: 400, valor: 2000, medio: 'Efectivo', fecha: '2026-12-02' },
@@ -94,7 +114,7 @@ test('monthly balance reconciles collections, refunds, payables, and pending con
     assert.equal(balance.fondoSiguiente, 3000);
     assert.equal(balance.creditos, 1200);
     assert.equal(balance.abonos, 300);
-    assert.equal(balance.devoluciones, 100);
+    assert.equal(balance.devoluciones, 0);
     assert.equal(balance.cartera, 2300);
     assert.equal(balance.comprasMP, 500);
     assert.equal(balance.gastos, 100);

@@ -162,7 +162,11 @@
         return (Array.isArray(movements) ? movements : [])
             .filter(movement => movementIsLiveThrough(movement, date) && movement.cliente === client)
             .reduce((balance, movement) => {
-                const amount = Number(movement.valor) || 0;
+                const amount = Number(
+                    movement.type === 'devolucion_credito' && movement.deudaAplicada !== undefined
+                        ? movement.deudaAplicada
+                        : movement.valor
+                ) || 0;
                 if (movement.type === 'credito') return balance + amount;
                 if (['abono', 'devolucion', 'devolucion_credito'].includes(movement.type)) return balance - amount;
                 return balance;
@@ -178,7 +182,11 @@
                 ['credito', 'abono', 'devolucion', 'devolucion_credito'].includes(movement.type)
             )
             .reduce((balance, movement) => {
-                const amount = Number(movement.valor) || 0;
+                const amount = Number(
+                    movement.type === 'devolucion_credito' && movement.deudaAplicada !== undefined
+                        ? movement.deudaAplicada
+                        : movement.valor
+                ) || 0;
                 return balance + (movement.type === 'credito' ? amount : -amount);
             }, 0);
         const settledDeliveries = new Set(
@@ -240,9 +248,14 @@
         const disponible = fondo + recaudo;
         const creditos = total(rows.filter(movement => movement.type === 'credito'));
         const abonos = total(rows.filter(movement => movement.type === 'abono'));
-        const devoluciones = total(rows.filter(movement =>
-            ['devolucion', 'devolucion_credito', 'devolucion_venta'].includes(movement.type)
-        ));
+        const devoluciones = rows
+            .filter(movement => ['devolucion', 'devolucion_credito'].includes(movement.type))
+            .reduce((sum, movement) => {
+                const amount = movement.type === 'devolucion_credito' && movement.deudaAplicada !== undefined
+                    ? movement.deudaAplicada
+                    : movement.valor;
+                return sum + (Number(amount) || 0);
+            }, 0);
         const cartera = receivableAt(ledger, periodEnd);
         const comprasMP = total(rows.filter(movement => movement.type === 'compraMP'));
         const resaleRows = rows.filter(movement =>
