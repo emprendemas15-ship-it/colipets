@@ -93,6 +93,13 @@ test('production recipe subtracts only a matching retal area and rejects invalid
         /no coincide/
     );
     assert.throws(
+        () => ledger.productionMaterialRequirements(costRecord, 2, materials, {
+            materialCode: 'FAB-1',
+            usedAreaCm2: 3000
+        }),
+        /no coincide/
+    );
+    assert.throws(
         () => ledger.productionMaterialRequirements(costRecord, 2, [
             { ...materials[0], archived: true }
         ]),
