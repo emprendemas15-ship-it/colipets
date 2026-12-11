@@ -147,6 +147,110 @@
         }, 0);
     }
 
+    function productionMaterialRequirements(costRecord, productionQuantity, materialCatalog, retalConsumption) {
+        const produced = Number(productionQuantity);
+        if (!Number.isFinite(produced) || produced <= 0) {
+            throw new Error('La cantidad producida debe ser mayor que cero.');
+        }
+        if (!costRecord || typeof costRecord !== 'object') {
+            throw new Error('Costee el producto antes de registrar su producción.');
+        }
+
+        const normalizeCode = code => String(code || '').trim().toUpperCase();
+        const materials = Array.isArray(materialCatalog) ? materialCatalog : [];
+        const requirements = new Map();
+        const findMaterial = code => {
+            const normalized = normalizeCode(code);
+            const item = materials.find(material =>
+                material && !material.archived && normalizeCode(material.codigo) === normalized
+            );
+            if (!item) throw new Error(`La materia prima ${normalized || '(sin código)'} del costeo no existe o está archivada.`);
+            return item;
+        };
+        const addRequirement = (code, quantity) => {
+            const item = findMaterial(code);
+            const amount = Number(quantity);
+            if (!Number.isFinite(amount) || amount < 0) {
+                throw new Error(`El consumo calculado para ${item.codigo} no es válido.`);
+            }
+            if (amount === 0) return;
+            const previous = requirements.get(item.codigo);
+            requirements.set(item.codigo, {
+                codigo: item.codigo,
+                detalle: item.detalle || '',
+                cantidad: (previous ? previous.cantidad : 0) + amount
+            });
+        };
+
+        const retalCode = normalizeCode(retalConsumption && retalConsumption.materialCode);
+        let retalAreaRemaining = 0;
+        if (retalConsumption) {
+            const retalArea = Number(retalConsumption.usedAreaCm2);
+            if (!retalCode || !Number.isFinite(retalArea) || retalArea <= 0) {
+                throw new Error('El consumo de retal vinculado al producto no es válido.');
+            }
+            retalAreaRemaining = retalArea * produced;
+        }
+
+        let retalMatched = false;
+        for (const row of Array.isArray(costRecord.materials) ? costRecord.materials : []) {
+            const code = normalizeCode(row && row.codigo);
+            const width = Number(row && row.width);
+            const length = Number(row && row.length);
+            const quantity = Number(row && row.quantity);
+            if (!code || !Number.isFinite(width) || width <= 0 ||
+                !Number.isFinite(length) || length <= 0 ||
+                !Number.isFinite(quantity) || quantity <= 0) {
+                throw new Error('El último costeo contiene una materia prima o medidas incompletas.');
+            }
+
+            const item = findMaterial(code);
+            if (item.unitDimensionsAmbiguous) {
+                throw new Error(`Concilie las unidades y dimensiones de ${item.codigo} antes de registrar producción.`);
+            }
+            const baseArea = Number(item.ancho) * Number(item.largo);
+            if (!Number.isFinite(baseArea) || baseArea <= 0) {
+                throw new Error(`Registre dimensiones base válidas para ${item.codigo} antes de registrar producción.`);
+            }
+
+            let usedArea = width * length * quantity * produced;
+            if (!Number.isFinite(usedArea)) {
+                throw new Error(`El consumo calculado para ${item.codigo} no es válido.`);
+            }
+            if (retalCode === code) {
+                retalMatched = true;
+                const usedFromRetal = Math.min(usedArea, retalAreaRemaining);
+                usedArea -= usedFromRetal;
+                retalAreaRemaining -= usedFromRetal;
+            }
+            addRequirement(item.codigo, usedArea / baseArea);
+        }
+
+        if (retalConsumption && (!retalMatched || retalAreaRemaining > 1e-6)) {
+            throw new Error('El área del retal no coincide con la materia prima y el consumo del último costeo.');
+        }
+
+        for (const [codeKey, quantityKey] of [
+            ['closureCode', 'closureQuantity'],
+            ['cottonCode', 'cottonQuantity'],
+            ['sliderCode', 'sliderQuantity']
+        ]) {
+            const rawQuantity = costRecord[quantityKey];
+            const quantity = rawQuantity === undefined || rawQuantity === null || rawQuantity === ''
+                ? 0
+                : Number(rawQuantity);
+            if (!Number.isFinite(quantity) || quantity < 0) {
+                throw new Error(`La cantidad de ${quantityKey} en el último costeo no es válida.`);
+            }
+            if (quantity > 0) addRequirement(costRecord[codeKey], quantity * produced);
+        }
+
+        return [...requirements.values()].map(item => ({
+            ...item,
+            cantidad: Math.round(item.cantidad * 1e6) / 1e6
+        })).filter(item => item.cantidad > 0);
+    }
+
     function consignedStockAt(movements, code, date) {
         const rows = (Array.isArray(movements) ? movements : [])
             .filter(movement => movementIsLiveThrough(movement, date) && movement.codigo === code);
@@ -382,6 +486,7 @@
         assertMovementPeriod,
         productStockAt,
         materialStockAt,
+        productionMaterialRequirements,
         consignedStockAt,
         creditBalanceAt,
         receivableAt,

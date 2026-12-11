@@ -180,10 +180,10 @@
 
     async function loadApplication() {
         if (appLoaded) return;
-        await loadScript('./src/legacy/clean-baseline.js?v=38');
+        await loadScript('./src/legacy/clean-baseline.js?v=39');
         await loadScript('./src/legacy/original-calculator.js');
         if (document.readyState === 'complete' && typeof window.onload === 'function') window.onload();
-        await loadScript('./src/app.js?v=38');
+        await loadScript('./src/app.js?v=39');
         if (document.readyState === 'complete') window.dispatchEvent(new Event('load'));
         appLoaded = true;
         authPanel.hidden = true;

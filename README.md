@@ -53,7 +53,7 @@ El paquete y el libro de Excel contienen datos comerciales y de clientes: no se 
 ## Validations and linked inventory
 
 - Sales, credits, and consignment deliveries require available finished-product stock for the movement date. Credits reduce stock; consigned units are reserved and leave inventory when paid, or become available again when returned.
-- Manufacturing requires an active product with a saved materials plan and enough raw materials for the selected date. Each confirmed production order records its material consumption once. Purchases for resale add resale inventory; purchases of raw materials add material inventory.
+- Manufacturing requires an active product with a saved cost record and enough raw materials for the selected date. The latest **COSTOS** record is the recipe: production scales its material dimensions and components by the batch quantity, records each raw-material consumption with the finished-product entry, and reverses both together when that open-period operation is voided. Purchases for resale add resale inventory; purchases of raw materials add material inventory.
 - Product and material selectors use the catalogs and fill related details and prices. Purchases require a catalog code for inventory items; an empty code is an operating expense.
 - Movement dates are limited to the first open monthly period. Save that month's balance before registering movements in the following month. Payments, refunds, and consignment settlements cannot predate their original transaction.
 - Closed monthly balances and their movements are immutable in the app and, after applying the closed-period migration, in Supabase. Backups and Excel imports that would change a closed period are rejected.

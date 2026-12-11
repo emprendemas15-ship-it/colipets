@@ -38,6 +38,96 @@ test('raw-material stock includes purchases, consumption, and physical adjustmen
     assert.equal(ledger.materialStockAt(movements, 'MP-1', '2026-12-02'), 15);
 });
 
+test('production requirements scale recipe areas and components by the batch size', () => {
+    const costRecord = {
+        materials: [
+            { codigo: 'FAB-1', width: 25, length: 40, quantity: 2 },
+            { codigo: 'FAB-1', width: 10, length: 10, quantity: 1 }
+        ],
+        closureCode: 'ZIP-1',
+        closureQuantity: 30,
+        cottonCode: 'FILL-1',
+        cottonQuantity: 50,
+        sliderCode: '',
+        sliderQuantity: 0
+    };
+    const materials = [
+        { codigo: 'FAB-1', detalle: 'Tela', ancho: 100, largo: 100 },
+        { codigo: 'ZIP-1', detalle: 'Cierre' },
+        { codigo: 'FILL-1', detalle: 'Relleno' }
+    ];
+
+    assert.deepEqual(
+        ledger.productionMaterialRequirements(costRecord, 3, materials),
+        [
+            { codigo: 'FAB-1', detalle: 'Tela', cantidad: 0.63 },
+            { codigo: 'ZIP-1', detalle: 'Cierre', cantidad: 90 },
+            { codigo: 'FILL-1', detalle: 'Relleno', cantidad: 150 }
+        ]
+    );
+});
+
+test('production recipe subtracts only a matching retal area and rejects invalid stock references', () => {
+    const costRecord = {
+        materials: [{ codigo: 'FAB-1', width: 25, length: 40, quantity: 2 }],
+        closureQuantity: 0,
+        cottonQuantity: 0,
+        sliderQuantity: 0
+    };
+    const materials = [{ codigo: 'FAB-1', detalle: 'Tela', ancho: 100, largo: 100 }];
+
+    assert.deepEqual(
+        ledger.productionMaterialRequirements(
+            costRecord,
+            2,
+            materials,
+            { materialCode: 'FAB-1', usedAreaCm2: 1000 }
+        ),
+        [{ codigo: 'FAB-1', detalle: 'Tela', cantidad: 0.2 }]
+    );
+    assert.throws(
+        () => ledger.productionMaterialRequirements(costRecord, 2, materials, {
+            materialCode: 'OTHER',
+            usedAreaCm2: 1000
+        }),
+        /no coincide/
+    );
+    assert.throws(
+        () => ledger.productionMaterialRequirements(costRecord, 2, [
+            { ...materials[0], archived: true }
+        ]),
+        /no existe o está archivada/
+    );
+    assert.throws(
+        () => ledger.productionMaterialRequirements(costRecord, 2, [
+            { ...materials[0], ancho: 0 }
+        ]),
+        /dimensiones base válidas/
+    );
+});
+
+test('voiding a production operation restores both finished product and raw-material stock', () => {
+    const movements = [
+        { id: 'purchase', type: 'compraMP', codigo: 'FAB-1', cantidad: 1, fecha: '2026-12-01' },
+        { id: 'entry', type: 'entradaPT', codigo: 'PT-1', cantidad: 2, operationId: 'batch-1', fecha: '2026-12-02' },
+        { id: 'consume', type: 'consumoMP', codigo: 'FAB-1', cantidad: 0.4, operationId: 'batch-1', fecha: '2026-12-02' }
+    ];
+    const result = ledger.prepareVoid(movements, 'entry', {
+        openPeriod: '2026-12',
+        closedPeriods: [],
+        voidDate: '2026-12-03',
+        reason: 'Prueba de reversión',
+        createId: () => 'void-1'
+    });
+
+    assert.equal(ledger.productStockAt(movements, 'PT-1', '2026-12-31'), 2);
+    assert.equal(ledger.materialStockAt(movements, 'FAB-1', '2026-12-31'), 0.6);
+    assert.equal(ledger.productStockAt(result, 'PT-1', '2026-12-31'), 0);
+    assert.equal(ledger.materialStockAt(result, 'FAB-1', '2026-12-31'), 1);
+    assert.equal(result.find(item => item.id === 'entry').void, true);
+    assert.equal(result.find(item => item.id === 'consume').void, true);
+});
+
 test('credit and consignment receivables respect client, void, and historical cut-off', () => {
     const movements = [
         { id: 'credit-a', type: 'credito', cliente: 'Ana', valor: 1000, fecha: '2026-12-01' },
