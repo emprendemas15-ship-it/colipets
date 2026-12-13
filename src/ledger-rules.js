@@ -17,6 +17,44 @@
         return JSON.stringify(stableValue(value));
     }
 
+    function normalizeBaseDimensionsCm(item) {
+        const rawLength = Number(item && item.largo);
+        const rawWidth = Number(item && item.ancho);
+        if (!Number.isFinite(rawLength) || !Number.isFinite(rawWidth) || rawLength <= 0 || rawWidth <= 0) {
+            return { lengthCm: 0, widthCm: 0 };
+        }
+        const unit = String(item && item.unidad || '').trim().toLowerCase();
+        const isMeter = /^(m|metro|metros|m\.|metros?)(\s|$)/i.test(unit) ||
+            /met[r]?o/i.test(unit);
+        if (isMeter && rawLength <= 10 && rawWidth <= 10) {
+            return { lengthCm: rawLength * 100, widthCm: rawWidth * 100 };
+        }
+        return { lengthCm: rawLength, widthCm: rawWidth };
+    }
+
+    function areaMaterialUsage(item, areaCm2) {
+        const dimensions = normalizeBaseDimensionsCm(item);
+        const baseArea = dimensions.lengthCm * dimensions.widthCm;
+        const area = Number(areaCm2);
+        if (!Number.isFinite(baseArea) || baseArea <= 0 || !Number.isFinite(area) || area < 0) {
+            throw new Error('Las dimensiones o el área de la materia prima no son válidas.');
+        }
+        return area / baseArea;
+    }
+
+    function areaMaterialCost(item, widthCm, lengthCm, quantity) {
+        const width = Number(widthCm), length = Number(lengthCm), count = Number(quantity);
+        const price = Number(item && item.precio);
+        if (!Number.isFinite(width) || width <= 0 ||
+            !Number.isFinite(length) || length <= 0 ||
+            !Number.isFinite(count) || count <= 0 ||
+            !Number.isFinite(price) || price <= 0) {
+            throw new Error('Revise el ancho, largo, cantidad y precio de la materia prima.');
+        }
+        const usage = areaMaterialUsage(item, width * length * count);
+        return usage * price;
+    }
+
     function countsByPeriod(records, getPeriod) {
         const periods = new Map();
         for (const record of records) {
@@ -208,7 +246,8 @@
             if (item.unitDimensionsAmbiguous) {
                 throw new Error(`Concilie las unidades y dimensiones de ${item.codigo} antes de registrar producción.`);
             }
-            const baseArea = Number(item.ancho) * Number(item.largo);
+            const dimensions = normalizeBaseDimensionsCm(item);
+            const baseArea = dimensions.widthCm * dimensions.lengthCm;
             if (!Number.isFinite(baseArea) || baseArea <= 0) {
                 throw new Error(`Registre dimensiones base válidas para ${item.codigo} antes de registrar producción.`);
             }
@@ -488,6 +527,9 @@
         materialStockAt,
         productionMaterialRequirements,
         consignedStockAt,
+        normalizeBaseDimensionsCm,
+        areaMaterialUsage,
+        areaMaterialCost,
         creditBalanceAt,
         receivableAt,
         calculateMonthlyBalance,

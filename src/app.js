@@ -657,13 +657,14 @@
           const item=mp.find(material=>!material.archived&&String(material.codigo).trim().toUpperCase()===code);
           if(!item)throw Error(`Materia prima ${index}: el código ${code} no existe o está archivado.`);
           if(width<=0||length<=0||quantity<=0)throw Error(`Materia prima ${index}: ancho, largo y cantidad deben ser mayores que cero.`);
-          const baseArea=num(item.ancho)*num(item.largo),price=Number(item.precio);
+          const dimensions=ledgerRules.normalizeBaseDimensionsCm(item);
+          const baseArea=dimensions.widthCm*dimensions.lengthCm,price=Number(item.precio);
           if(item.unitDimensionsAmbiguous)throw Error(`Materia prima ${code}: concilie sus unidades y dimensiones en INVENTARIO_MP antes de costear.`);
           if(baseArea<=0)throw Error(`Materia prima ${code}: registre ancho y largo base mayores que cero en INVENTARIO_MP.`);
           if(!Number.isFinite(price)||price<=0)throw Error(`Materia prima ${code}: registre un costo unitario mayor que cero.`);
-          const cost=Math.round((width*length/baseArea)*price*quantity);
+          const cost=ledgerRules.areaMaterialCost(item,width,length,quantity);
           if(!Number.isFinite(cost))throw Error(`Materia prima ${code}: no se pudo calcular un costo válido.`);
-          materials.push({slot:index,codigo:item.codigo,detalle:item.detalle||'',width,length,quantity,cost});materialCost+=cost;
+          materials.push({slot:index,codigo:item.codigo,detalle:item.detalle||'',width,length,quantity,cost:Math.round(cost)});materialCost+=cost;
         }
         const laborMinutes=num(data.laborMinutes),threadInput=num(data.threadCost),closureQuantity=num(data.closureQuantity),cottonQuantity=num(data.cottonQuantity),sliderQuantity=num(data.sliderQuantity);
         if([laborMinutes,threadInput,closureQuantity,cottonQuantity,sliderQuantity].some(value=>value<0))throw Error('Los minutos, costos y cantidades no pueden ser negativos.');
@@ -819,7 +820,10 @@ window.erpClearPlanMaterialError=field=>{field?.removeAttribute('aria-invalid');
         for(const key of optionalKeys)if(data[key]){const error=planMaterialError(form,data,key);if(error)return false;}
         return true;
       }      function planMaterialUse(item,kind,areaCm2,lengthCm,grams){
-        if(kind==='area'){const base=num(item&&item.largo)*num(item&&item.ancho);return base>0?areaCm2/base:areaCm2/10000;}
+        if(kind==='area'){
+          try{return ledgerRules.areaMaterialUsage(item,areaCm2);}
+          catch{return 0;}
+        }
         if(kind==='length'){const unit=String(item&&item.unidad||'').toLowerCase();return /cm|cent[ií]metr/.test(unit)?lengthCm:/m|metr/.test(unit)?lengthCm/100:lengthCm;}
         if(kind==='grams'||kind==='count')return grams;return 0;
       }

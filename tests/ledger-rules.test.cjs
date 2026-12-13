@@ -19,6 +19,50 @@ test('quote totals use rounded unit prices consistently', () => {
     assert.equal(Math.round(specialUnit * 3), 121875);
 });
 
+test('piel de conejo 50 x 50 reproduces the Excel area and rounding method', () => {
+    const rabbitSkin = {
+        codigo: 'TEPCO',
+        detalle: 'TELA PIEL DE CONEJO',
+        precio: 12500,
+        largo: 1,
+        ancho: 1.2,
+        unidad: 'Metros'
+    };
+
+    const rawCost = ledger.areaMaterialCost(rabbitSkin, 50, 50, 1);
+    assert.equal(rawCost, 12500 * (2500 / 12000));
+    assert.equal(Math.round(rawCost), 2604);
+
+    const directCost = rawCost;
+    const wasteCost = directCost * 0.02;
+    const fixedCost = directCost * 0.02;
+    const totalCost = directCost + wasteCost + fixedCost;
+    assert.equal(Math.round(wasteCost), 52);
+    assert.equal(Math.round(fixedCost), 52);
+    assert.equal(Math.round(totalCost), 2708);
+    assert.equal(Math.round(totalCost / 0.70), 3869);
+    assert.equal(Math.round(totalCost / 0.60), 4514);
+
+    const changedPrice = { ...rabbitSkin, precio: 15000 };
+    const originalRecord = { totalCost: Math.round(totalCost), wholesalePrice: Math.round(totalCost / 0.70), publicPrice: Math.round(totalCost / 0.60) };
+    const changedCost = ledger.areaMaterialCost(changedPrice, 50, 50, 1);
+    assert.equal(Math.round(changedCost), 3125);
+    assert.equal(originalRecord.totalCost, 2708);
+    assert.equal(originalRecord.wholesalePrice, 3869);
+    assert.equal(originalRecord.publicPrice, 4514);
+});
+
+test('meter and centimeter catalog dimensions produce the same area consumption', () => {
+    const meterItem = { codigo: 'TEPCO', detalle: 'Piel', largo: 1, ancho: 1.2, unidad: 'Metros', precio: 12500 };
+    const centimeterItem = { codigo: 'TEPCO', detalle: 'Piel', largo: 100, ancho: 120, unidad: 'Centimetros', precio: 12500 };
+    const dimensionsMeter = ledger.normalizeBaseDimensionsCm(meterItem);
+    const dimensionsCm = ledger.normalizeBaseDimensionsCm(centimeterItem);
+
+    assert.deepEqual(dimensionsMeter, { lengthCm: 100, widthCm: 120 });
+    assert.deepEqual(dimensionsCm, { lengthCm: 100, widthCm: 120 });
+    assert.equal(ledger.areaMaterialUsage(meterItem, 2500), ledger.areaMaterialUsage(centimeterItem, 2500));
+});
+
 test('finished-product stock and available stock reconcile through consignments and returns', () => {
     const movements = [
         { id: 'entry', type: 'entradaPT', codigo: 'PT-1', cantidad: 10, fecha: '2026-12-01' },
