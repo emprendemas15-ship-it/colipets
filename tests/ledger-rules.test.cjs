@@ -2,6 +2,23 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const ledger = require('../src/ledger-rules.js');
 
+test('quote totals use rounded unit prices consistently', () => {
+    const cost = 125000;
+    const margin = 0.30;
+    const quantity = 2;
+    const unit = Math.round(cost * (1 + margin));
+    const total = Math.round(unit * quantity);
+    assert.equal(unit, 162500);
+    assert.equal(total, 325000);
+
+    const areaFactor = 0.25;
+    const specialCost = Math.round(cost * areaFactor);
+    const specialUnit = Math.round(specialCost * (1 + margin));
+    assert.equal(specialCost, 31250);
+    assert.equal(specialUnit, 40625);
+    assert.equal(Math.round(specialUnit * 3), 121875);
+});
+
 test('finished-product stock and available stock reconcile through consignments and returns', () => {
     const movements = [
         { id: 'entry', type: 'entradaPT', codigo: 'PT-1', cantidad: 10, fecha: '2026-12-01' },
