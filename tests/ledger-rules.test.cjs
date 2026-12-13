@@ -113,6 +113,59 @@ test('production recipe subtracts only a matching retal area and rejects invalid
     );
 });
 
+test('isolated cost modes keep pre-elaborated stock separate from fabrication consumption', () => {
+    const costRecord = {
+        materials: [{ codigo: 'FAB-1', width: 20, length: 20, quantity: 1 }],
+        closureQuantity: 0,
+        cottonQuantity: 0,
+        sliderQuantity: 0
+    };
+    const materials = [{ codigo: 'FAB-1', detalle: 'Tela', ancho: 100, largo: 100 }];
+    const requirements = ledger.productionMaterialRequirements(costRecord, 2, materials);
+    assert.deepEqual(requirements, [{ codigo: 'FAB-1', detalle: 'Tela', cantidad: 0.08 }]);
+
+    const movements = [
+        { id: 'mp-purchase', type: 'compraMP', codigo: 'FAB-1', cantidad: 1, fecha: '2026-12-01' },
+        { id: 'own-entry', type: 'entradaPT', codigo: 'PT-1', cantidad: 2, tipo: 'fabricado',
+            inventoryMode: 'fabricado', inventoryOrigin: 'fabricacion_propia',
+            operationId: 'own-batch', fecha: '2026-12-02' },
+        { id: 'own-consume', type: 'consumoMP', codigo: 'FAB-1', cantidad: 0.08,
+            operationId: 'own-batch', fecha: '2026-12-02' },
+        { id: 'ready-entry', type: 'entradaPT', codigo: 'PT-1', cantidad: 3, tipo: 'fabricado',
+            inventoryMode: 'elaborado', inventoryOrigin: 'producto_ya_elaborado',
+            operationId: 'ready-entry', fecha: '2026-12-03' }
+    ];
+
+    assert.equal(ledger.productStockAt(movements, 'PT-1', '2026-12-31'), 5);
+    assert.equal(ledger.materialStockAt(movements, 'FAB-1', '2026-12-31'), 0.92);
+    assert.equal(requirements[0].cantidad <= ledger.materialStockAt(movements, 'FAB-1', '2026-12-02'), true);
+
+    const insufficient = ledger.materialStockAt([
+        { type: 'compraMP', codigo: 'FAB-1', cantidad: 0.04, fecha: '2026-12-01' }
+    ], 'FAB-1', '2026-12-02');
+    assert.equal(requirements[0].cantidad <= insufficient, false);
+
+    const voidReady = ledger.prepareVoid(movements, 'ready-entry', {
+        openPeriod: '2026-12',
+        closedPeriods: [],
+        voidDate: '2026-12-04',
+        reason: 'Prueba aislada producto elaborado',
+        createId: () => 'void-ready'
+    });
+    assert.equal(ledger.productStockAt(voidReady, 'PT-1', '2026-12-31'), 2);
+    assert.equal(ledger.materialStockAt(voidReady, 'FAB-1', '2026-12-31'), 0.92);
+
+    const voidOwn = ledger.prepareVoid(movements, 'own-entry', {
+        openPeriod: '2026-12',
+        closedPeriods: [],
+        voidDate: '2026-12-04',
+        reason: 'Prueba aislada fabricación propia',
+        createId: () => 'void-own'
+    });
+    assert.equal(ledger.productStockAt(voidOwn, 'PT-1', '2026-12-31'), 3);
+    assert.equal(ledger.materialStockAt(voidOwn, 'FAB-1', '2026-12-31'), 1);
+});
+
 test('voiding a production operation restores both finished product and raw-material stock', () => {
     const movements = [
         { id: 'purchase', type: 'compraMP', codigo: 'FAB-1', cantidad: 1, fecha: '2026-12-01' },

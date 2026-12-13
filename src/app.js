@@ -605,7 +605,7 @@
           save();render('conteo');
           const adjusted=counted.filter(row=>row.delta!==0).length;
           showMessage(`Conteo guardado: ${counted.length} referencia(s) verificadas; ${adjusted} ajuste(s) de stock. No se afectó el balance mensual.`);
-        }catch(error){showMessage(error.message);}
+        }catch(error){form.dataset.submitted='0';showMessage(error.message);}
       };
       function renderCostModule(){
         const products=pt.filter(p=>!p.archived&&p.tipoCatalogo!=='Reventa'&&p.tipo!=='reventa'),materials=mp.filter(m=>!m.archived);
@@ -619,11 +619,17 @@
           [`Algodón${record.cottonCode?' · '+esc(record.cottonCode):''}`,`${num(record.cottonQuantity)} g`,money(record.cottonCost)],
           [`Deslizador${record.sliderCode?' · '+esc(record.sliderCode):''}`,`${num(record.sliderQuantity)} unidades`,money(record.sliderCost)]
         ].map(([label,quantity,cost])=>`<tr><td colspan="2">${label}</td><td colspan="2">${quantity}</td><td>${cost}</td></tr>`)];
-          return `<tr><td>${esc(record.fecha||'')}</td><td class="font-mono">${esc(record.productCode||'')}</td><td>${esc(record.productDetail||'')}</td><td>${money(record.totalCost)}</td><td>${money(record.wholesalePrice)}</td><td>${money(record.publicPrice)}</td><td><details><summary class="cursor-pointer font-bold text-indigo-700">Ver desglose</summary>${table(['Material / concepto','Detalle','Medidas','Cantidad','Costo'],parts.join(''))}</details></td></tr>`;
+          const inventoryMode=record.inventoryMode==='fabricado'?'Fabricar · descontar MP':record.inventoryMode==='elaborado'?'Ingreso elaborado · sin descontar MP':'Solo costeo';
+          return `<tr><td>${esc(record.fecha||'')}</td><td class="font-mono">${esc(record.productCode||'')}</td><td class="cost-name-text">${esc(record.productDetail||'')}</td><td>${money(record.totalCost)}</td><td>${money(record.wholesalePrice)}</td><td>${money(record.publicPrice)}</td><td>${esc(inventoryMode)}${record.inventoryQuantity?` · ${formatQuantity(record.inventoryQuantity)} unidad(es)`:''}</td><td><details><summary class="cursor-pointer font-bold text-indigo-700">Ver desglose</summary>${table(['Material / concepto','Detalle','Medidas','Cantidad','Costo'],parts.join(''))}</details></td></tr>`;
         }).join('');
-        return `<section class="rounded-xl bg-indigo-950 p-5 text-white"><p class="text-xs font-bold uppercase tracking-widest text-indigo-200">Costeo independiente de inventario</p><h2 class="text-2xl font-black">COSTOS</h2><p class="mt-1 text-sm text-indigo-100">Guarda cada cálculo como un nuevo registro y actualiza costo y precios del producto. Costear no crea ni descuenta existencias; el último costeo se usa como receta al registrar la producción.</p></section>
+        return `<section class="rounded-xl bg-indigo-950 p-5 text-white"><p class="text-xs font-bold uppercase tracking-widest text-indigo-200">Costeo con opción de inventario</p><h2 class="text-2xl font-black">COSTOS</h2><p class="mt-1 text-sm text-indigo-100">Guarda el cálculo y actualiza costo y precios. Puedes solo costear, ingresar productos ya elaborados o fabricar y descontar materias primas.</p></section>
           <form id="excelCostForm" onsubmit="erpSaveCost(event)" class="mt-4 space-y-4 rounded-xl border border-slate-200 bg-white p-4">
-            <section class="rounded-lg bg-slate-50 p-3"><h3 class="font-black text-indigo-950">Producto terminado</h3><div class="mt-2 grid gap-3 sm:grid-cols-2"><label class="text-xs">Producto existente<select name="productCode" required onchange="erpUpdateCostProduct()" class="mt-1 w-full rounded border p-2"><option value="">Seleccione un producto terminado</option>${productOptions}</select></label><label class="text-xs">Detalle<input id="costProductDetail" type="text" readonly class="mt-1 w-full rounded border bg-slate-100 p-2"></label></div><p id="costCurrentSummary" class="mt-2 text-xs text-slate-600" aria-live="polite"></p>${products.length?'':'<p class="mt-2 text-sm text-amber-800">No hay productos terminados activos. Cree o restaure uno antes de costear.</p>'}</section>
+            <section class="rounded-lg bg-slate-50 p-3"><h3 class="font-black text-indigo-950">Producto terminado</h3><div class="mt-2 grid gap-3 sm:grid-cols-2"><label class="text-xs">Código / producto<select name="productCode" required onchange="erpUpdateCostProduct()" class="mt-1 w-full rounded border p-2"><option value="">Seleccione un producto terminado</option>${productOptions}</select></label><label class="text-xs">Nombre / descripción<input id="costProductDetail" type="text" readonly class="mt-1 w-full rounded border bg-slate-100 p-2"></label></div><p id="costCurrentSummary" class="mt-2 text-xs text-slate-600" aria-live="polite"></p>${products.length?'':'<p class="mt-2 text-sm text-amber-800">No hay productos terminados activos. Cree o restaure uno antes de costear.</p>'}</section>
+            <section class="rounded-lg border border-amber-200 bg-amber-50 p-3"><h3 class="font-black text-indigo-950">Entrada al inventario</h3><div class="cost-mode-options mt-2 grid gap-2 sm:grid-cols-2">
+              <label class="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 text-xs"><input type="radio" name="inventoryMode" value="costeo" checked onchange="erpUpdateCostInventoryMode()" class="mt-0.5 shrink-0"><span><b class="block">Solo guardar costeo</b>No modifica el inventario.</span></label>
+              <label class="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 text-xs"><input type="radio" name="inventoryMode" value="elaborado" onchange="erpUpdateCostInventoryMode()" class="mt-0.5 shrink-0"><span><b class="block">Producto ya elaborado</b>Ingresar unidades terminadas sin descontar materias primas.</span></label>
+              <label class="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 text-xs"><input type="radio" name="inventoryMode" value="fabricado" onchange="erpUpdateCostInventoryMode()" class="mt-0.5 shrink-0"><span><b class="block">Fabricar ahora</b>Ingresar PT y descontar las materias primas de la receta.</span></label>
+            </div><div class="mt-3 grid gap-3 sm:grid-cols-2"><label class="text-xs">Cantidad de unidades<input name="inventoryQuantity" type="number" min="0" step="any" value="0" oninput="erpUpdateCostPreview()" class="mt-1 w-full rounded border p-2"></label><label class="text-xs">Fecha de movimiento<input name="inventoryDate" type="date" value="${defaultMovementDate()}" max="${movementDateLimit()}" required class="mt-1 w-full rounded border p-2"></label></div><p id="costInventoryStatus" class="mt-2 text-xs font-bold text-slate-700" aria-live="polite">Solo costeo: no se modificará ningún inventario.</p><div id="costInventoryPreview" class="mt-2 rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700">Seleccione una modalidad y una cantidad para revisar el inventario.</div></section>
             <section><h3 class="mb-2 font-black text-indigo-950">Materias primas (hasta 8)</h3><div class="grid gap-3 md:grid-cols-2">${slots}</div></section>
             <section class="rounded-lg bg-slate-50 p-3"><h3 class="font-black text-indigo-950">Mano de obra y componentes</h3><div class="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <label class="text-xs">Mano de obra (minutos × $100)<input name="laborMinutes" type="number" min="0" step="any" value="0" oninput="erpUpdateCostPreview()" class="mt-1 w-full rounded border p-2"></label>
@@ -635,7 +641,7 @@
             <section class="rounded-lg border border-indigo-100 p-3"><h3 class="font-black text-indigo-950">Cálculo en vivo</h3><p id="costPreviewStatus" class="mt-1 text-xs text-slate-600" aria-live="polite">Seleccione un producto y agregue costos para calcular.</p><div class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4"><p>Materiales: <b id="costMaterialsTotal">—</b></p><p>Mano de obra: <b id="costLaborTotal">—</b></p><p>Hilo / nylon: <b id="costThreadTotal">—</b></p><p>Cierre: <b id="costClosureTotal">—</b></p><p>Algodón: <b id="costCottonTotal">—</b></p><p>Deslizador: <b id="costSliderTotal">—</b></p><p>Desperdicio (2%): <b id="costWasteTotal">—</b></p><p>Costo fijo (2%): <b id="costFixedTotal">—</b></p><p class="font-black">Costo total: <b id="costGrandTotal">—</b></p><p>Mayorista (÷ 0,70): <b id="costWholesaleTotal">—</b></p><p>Público (÷ 0,60): <b id="costPublicTotal">—</b></p></div></section>
             <div class="flex flex-wrap gap-2"><button type="submit" class="rounded-lg bg-emerald-700 px-5 py-3 font-bold text-white" ${products.length?'':'disabled'}>Guardar nuevo costeo</button><button type="button" onclick="erpClearCostForm()" class="rounded-lg border border-slate-300 px-5 py-3 font-bold">Limpiar</button></div>
           </form>
-          <section class="mt-5 rounded-xl border border-slate-200 bg-white p-4"><h3 class="font-black text-indigo-950">Historial de costeo (${costRecords.length})</h3><p class="mt-1 text-xs text-slate-600">Los registros se conservan; el más reciente determina costo y precios en el catálogo. Se muestran los últimos 100.</p>${table(['Fecha','Código PT','Producto','Costo total','Mayorista','Público','Desglose'],history)}</section>`;
+          <section class="mt-5 rounded-xl border border-slate-200 bg-white p-4"><h3 class="font-black text-indigo-950">Historial de costeo (${costRecords.length})</h3><p class="mt-1 text-xs text-slate-600">Los registros se conservan; el más reciente determina costo y precios en el catálogo. Se muestran los últimos 100.</p>${table(['Fecha','Código PT','Nombre / descripción','Costo total','Mayorista','Público','Inventario','Desglose'],history)}</section>`;
       }
       function calculateExcelCost(data){
         const productCode=String(data.productCode||'').trim().toUpperCase(),product=pt.find(item=>!item.archived&&item.tipoCatalogo!=='Reventa'&&item.tipo!=='reventa'&&String(item.codigo).trim().toUpperCase()===productCode);
@@ -686,10 +692,21 @@
         if(select.value&&quantity&&num(quantity.value)<=0)quantity.value='1';
         window.erpUpdateCostPreview();
       };
+      window.erpUpdateCostInventoryMode=()=>{
+        const form=document.getElementById('excelCostForm');if(!form)return;
+        const mode=form.elements.namedItem('inventoryMode')?.value||'costeo',status=document.getElementById('costInventoryStatus');
+        if(status)status.textContent=mode==='fabricado'
+          ? 'Fabricar ahora: ingresará el PT y descontará las materias primas según la receta.'
+          : mode==='elaborado'
+            ? 'Producto ya elaborado: ingresará el PT sin descontar materias primas.'
+            : 'Solo costeo: no se modificará ningún inventario.';
+        window.erpUpdateCostPreview();
+      };
       window.erpUpdateCostPreview=()=>{
         const form=document.getElementById('excelCostForm');if(!form)return;
         const data=Object.fromEntries(new FormData(form)),fields=['costMaterialsTotal','costLaborTotal','costThreadTotal','costClosureTotal','costCottonTotal','costSliderTotal','costWasteTotal','costFixedTotal','costGrandTotal','costWholesaleTotal','costPublicTotal'];
         const outputs=Object.fromEntries(fields.map(id=>[id,document.getElementById(id)])),status=document.getElementById('costPreviewStatus');
+        const inventoryPreview=document.getElementById('costInventoryPreview');
         for(let index=1;index<=8;index++){const line=document.querySelector(`[data-cost-line="${index}"]`);if(line)line.textContent='—';}
         const hasInput=!!data.productCode||Array.from({length:8},(_,i)=>data[`materialCode${i+1}`]||data[`width${i+1}`]||data[`length${i+1}`]||data[`quantity${i+1}`]).some(Boolean)||[data.laborMinutes,data.threadCost,data.closureQuantity,data.cottonQuantity,data.sliderQuantity].some(value=>num(value)>0);
         if(!hasInput){if(status)status.textContent='Seleccione un producto y agregue costos para calcular.';return;}
@@ -698,6 +715,35 @@
           fields.forEach((id,index)=>{if(outputs[id])outputs[id].textContent=money(values[index]);});
           result.materials.forEach(item=>{const line=document.querySelector(`[data-cost-line="${item.slot}"]`);if(line)line.textContent=money(item.cost);});
           if(status)status.textContent='Cálculo válido. Guardar agregará una fila nueva al historial y actualizará el producto.';
+          const inventoryMode=String(data.inventoryMode||'costeo'),inventoryQuantity=num(data.inventoryQuantity),inventoryDate=data.inventoryDate||defaultMovementDate();
+          if(inventoryPreview){
+            if(inventoryMode==='costeo'){
+              inventoryPreview.className='mt-2 rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700';
+              inventoryPreview.textContent='Solo se calculará y guardará el costeo. No se modificará el inventario.';
+            }else if(inventoryMode==='elaborado'){
+              inventoryPreview.className='mt-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900';
+              inventoryPreview.textContent=`Ingresará ${formatQuantity(inventoryQuantity)} unidad(es) ya elaborada(s) al PT. No se descontará ninguna materia prima ni se duplicará el costo de producción.`;
+            }else{
+              if(inventoryQuantity<=0){
+                inventoryPreview.className='mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900';
+                inventoryPreview.textContent='Ingrese una cantidad mayor que cero para revisar las materias primas a descontar.';
+              }else{
+                try{
+                  const requirements=ledgerRules.productionMaterialRequirements(result,inventoryQuantity,mp,config(result.product.codigo).retalConsumption);
+                  const rows=requirements.map(item=>{
+                    const available=rawMaterialStockAt(item.codigo,inventoryDate),enough=item.cantidad<=available+1e-9;
+                    return `<div class="flex flex-wrap justify-between gap-2 border-b border-slate-100 py-1 last:border-0"><b>${esc(item.codigo)} · ${esc(item.detalle||'Materia prima')}</b><span>Descuento: ${formatQuantity(item.cantidad)} · Existencia: ${formatQuantity(Math.max(0,available))} · ${enough?'Disponible':'INSUFICIENTE'}</span></div>`;
+                  }).join('');
+                  const enough=requirements.every(item=>item.cantidad<=rawMaterialStockAt(item.codigo,inventoryDate)+1e-9);
+                  inventoryPreview.className=`mt-2 rounded-lg border p-3 text-xs ${enough?'border-emerald-200 bg-emerald-50 text-emerald-900':'border-rose-300 bg-rose-50 text-rose-900'}`;
+                  inventoryPreview.innerHTML=(rows||'<p>No hay materias primas en la receta.</p>')+`<p class="mt-2 font-bold">${enough?'Stock suficiente. Al confirmar se ingresará el PT y se descontarán las MP.':'No se podrá confirmar: existen materias primas insuficientes.'}</p>`;
+                }catch(previewError){
+                  inventoryPreview.className='mt-2 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900';
+                  inventoryPreview.textContent=previewError.message;
+                }
+              }
+            }
+          }
         }catch(error){
           fields.forEach(id=>{if(outputs[id])outputs[id].textContent='—';});
           if(status)status.textContent=error.message;
@@ -706,14 +752,39 @@
       window.erpSaveCost=event=>{
         event.preventDefault();const form=event.currentTarget;
         if(!form.checkValidity()){form.reportValidity();return;}
+        if(form.dataset.submitted==='1'){showMessage('Esta operación de costo ya fue confirmada. Espere a que se vuelva a cargar el formulario.');return;}
+        form.dataset.submitted='1';
         try{
-          const data=Object.fromEntries(new FormData(form)),result=calculateExcelCost(data),record={id:uid(),fecha:fechaLocal(),createdAt:new Date().toISOString(),productCode:result.product.codigo,productDetail:result.product.detalle||'',materials:result.materials,laborMinutes:result.laborMinutes,laborCost:result.laborCost,threadCost:result.threadCost,closureQuantity:result.closureQuantity,closureCode:result.closureCode,closureCost:result.closureCost,cottonQuantity:result.cottonQuantity,cottonCode:result.cottonCode,cottonCost:result.cottonCost,sliderQuantity:result.sliderQuantity,sliderCode:result.sliderCode,sliderCost:result.sliderCost,directCost:result.directCost,wasteCost:result.wasteCost,fixedCost:result.fixedCost,totalCost:result.totalCost,wholesalePrice:result.wholesalePrice,publicPrice:result.publicPrice};
+          const data=Object.fromEntries(new FormData(form)),result=calculateExcelCost(data),inventoryMode=String(data.inventoryMode||'costeo'),inventoryQuantity=num(data.inventoryQuantity),inventoryDate=data.inventoryDate||defaultMovementDate();
+          if(!['costeo','elaborado','fabricado'].includes(inventoryMode))throw Error('Seleccione cómo aplicar este costeo.');
+          if(inventoryMode!=='costeo')validateMovementDate(inventoryDate);
+          if(inventoryMode!=='costeo'&&inventoryQuantity<=0)throw Error('Ingrese una cantidad mayor que cero para actualizar inventario.');
+          const inventoryOrigin=inventoryMode==='fabricado'?'fabricacion_propia':inventoryMode==='elaborado'?'producto_ya_elaborado':'solo_costeo';
+          const record={id:uid(),fecha:fechaLocal(),createdAt:new Date().toISOString(),productCode:result.product.codigo,productDetail:result.product.detalle||'',inventoryMode,inventoryOrigin,inventoryQuantity,inventoryDate,materials:result.materials,laborMinutes:result.laborMinutes,laborCost:result.laborCost,threadCost:result.threadCost,closureQuantity:result.closureQuantity,closureCode:result.closureCode,closureCost:result.closureCost,cottonQuantity:result.cottonQuantity,cottonCode:result.cottonCode,cottonCost:result.cottonCost,sliderQuantity:result.sliderQuantity,sliderCode:result.sliderCode,sliderCost:result.sliderCost,directCost:result.directCost,wasteCost:result.wasteCost,fixedCost:result.fixedCost,totalCost:result.totalCost,wholesalePrice:result.wholesalePrice,publicPrice:result.publicPrice};
+          let consumption=[];
+          if(inventoryMode==='fabricado'){
+            consumption=ledgerRules.productionMaterialRequirements(record,inventoryQuantity,mp,config(result.product.codigo).retalConsumption);
+            const shortages=consumption.map(item=>({...item,available:rawMaterialStockAt(item.codigo,inventoryDate)})).filter(item=>item.cantidad>item.available+1e-9);
+            if(shortages.length)throw Error(`Materia prima insuficiente: ${shortages.map(item=>`${item.codigo} requiere ${formatQuantity(item.cantidad)} y tiene ${formatQuantity(Math.max(0,item.available))}`).join('; ')}.`);
+          }
           costRecords.unshift(record);
           Object.assign(result.product,{costo:result.totalCost,costoMO:result.laborCost,desperdicio:result.wasteCost,costoFijo:result.fixedCost,mayorista:result.wholesalePrice,publico:result.publicPrice});
-          inventarioPT=pt;save();render('costos');showMessage(`Costeo guardado para ${record.productCode}. Se agregó al historial y se actualizaron sus costos y precios; no se modificó el inventario.`);
-        }catch(error){showMessage(error.message);}
+          if(inventoryMode!=='costeo'){
+            const orderId=record.id;
+            addMove({type:'entradaPT',codigo:record.productCode,detalle:record.productDetail,cantidad:inventoryQuantity,precio:record.totalCost,valor:inventoryQuantity*record.totalCost,tipo:'fabricado',comentario:inventoryMode==='fabricado'?`Fabricación registrada desde COSTOS; receta ${record.id}`:'Producto ya elaborado ingresado desde COSTOS; sin descuento de materias primas',orderId,operationId:orderId,fecha:inventoryDate,sourceCostId:record.id,inventoryMode,inventoryOrigin});
+            if(inventoryMode==='fabricado')for(const item of consumption){
+              const material=mpItem(item.codigo);
+              addMove({type:'consumoMP',codigo:item.codigo,detalle:item.detalle,cantidad:item.cantidad,valor:0,costoUnit:num(material?.precio),tipoInventario:'Materia prima',productoCodigo:record.productCode,sourceCostId:record.id,orderId,ref:orderId,operationId:orderId,fecha:inventoryDate,comentario:`Consumo desde COSTOS ${record.productCode}; costeo ${record.id}`});
+            }
+          }
+          inventarioPT=pt;save();render('costos');showMessage(inventoryMode==='fabricado'
+            ? `Costeo guardado y producción registrada para ${record.productCode}: ingresaron ${formatQuantity(inventoryQuantity)} unidades y se descontaron las materias primas.`
+            : inventoryMode==='elaborado'
+              ? `Costeo guardado para ${record.productCode}. Se ingresaron ${formatQuantity(inventoryQuantity)} unidades ya elaboradas sin descontar materias primas.`
+              : `Costeo guardado para ${record.productCode}. Se actualizaron costo y precios; no se modificó el inventario.`);
+        }catch(error){form.dataset.submitted='0';showMessage(error.message);}
       };
-      window.erpClearCostForm=()=>{const form=document.getElementById('excelCostForm');if(form){form.reset();window.erpUpdateCostProduct();}};
+      window.erpClearCostForm=()=>{const form=document.getElementById('excelCostForm');if(form){form.reset();delete form.dataset.submitted;window.erpUpdateCostProduct();}};
       window.erpCreateProduct=e=>{
         e.preventDefault();const d=Object.fromEntries(new FormData(e.currentTarget)),code=String(d.codigo||'').trim().toUpperCase(),detail=String(d.detalle||'').trim();if(!code||!detail)return;
         if(pt.some(p=>String(p.codigo).toUpperCase()===code)||nofab.some(p=>String(p.codigo).toUpperCase()===code)){showMessage('Ese código ya existe. Los códigos deben ser únicos.');return;}
