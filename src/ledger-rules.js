@@ -24,9 +24,14 @@
             return { lengthCm: 0, widthCm: 0 };
         }
         const unit = String(item && item.unidad || '').trim().toLowerCase();
+        const description = String((item && item.detalle) || (item && item.codigo) || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+        const isFabric = /TELA|PIEL|CERR|CERRO|CONEJO|TEXTIL|NAVIDAD|SPORT/.test(description);
+        if (isFabric && /m|metr/.test(unit)) {
+            return { lengthCm: 100, widthCm: 100 };
+        }
         const isMeter = /^(m|metro|metros|m\.|metros?)(\s|$)/i.test(unit) ||
             /met[r]?o/i.test(unit);
-        if (isMeter && rawLength <= 10 && rawWidth <= 10) {
+        if (isMeter) {
             return { lengthCm: rawLength * 100, widthCm: rawWidth * 100 };
         }
         return { lengthCm: rawLength, widthCm: rawWidth };

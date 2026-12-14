@@ -30,37 +30,41 @@ test('piel de conejo 50 x 50 reproduces the Excel area and rounding method', () 
     };
 
     const rawCost = ledger.areaMaterialCost(rabbitSkin, 50, 50, 1);
-    assert.equal(rawCost, 12500 * (2500 / 12000));
-    assert.equal(Math.round(rawCost), 2604);
+    assert.equal(rawCost, 12500 * (2500 / 10000));
+    assert.equal(Math.round(rawCost), 3125);
 
     const directCost = rawCost;
     const wasteCost = directCost * 0.02;
     const fixedCost = directCost * 0.02;
     const totalCost = directCost + wasteCost + fixedCost;
-    assert.equal(Math.round(wasteCost), 52);
-    assert.equal(Math.round(fixedCost), 52);
-    assert.equal(Math.round(totalCost), 2708);
-    assert.equal(Math.round(totalCost / 0.70), 3869);
-    assert.equal(Math.round(totalCost / 0.60), 4514);
+    assert.equal(Math.round(wasteCost), 63);
+    assert.equal(Math.round(fixedCost), 63);
+    assert.equal(Math.round(totalCost), 3250);
+    assert.equal(Math.round(totalCost / 0.70), 4643);
+    assert.equal(Math.round(totalCost / 0.60), 5417);
 
     const changedPrice = { ...rabbitSkin, precio: 15000 };
     const originalRecord = { totalCost: Math.round(totalCost), wholesalePrice: Math.round(totalCost / 0.70), publicPrice: Math.round(totalCost / 0.60) };
     const changedCost = ledger.areaMaterialCost(changedPrice, 50, 50, 1);
-    assert.equal(Math.round(changedCost), 3125);
-    assert.equal(originalRecord.totalCost, 2708);
-    assert.equal(originalRecord.wholesalePrice, 3869);
-    assert.equal(originalRecord.publicPrice, 4514);
+    assert.equal(Math.round(changedCost), 3750);
+    assert.equal(originalRecord.totalCost, 3250);
+    assert.equal(originalRecord.wholesalePrice, 4643);
+    assert.equal(originalRecord.publicPrice, 5417);
 });
 
-test('meter and centimeter catalog dimensions produce the same area consumption', () => {
-    const meterItem = { codigo: 'TEPCO', detalle: 'Piel', largo: 1, ancho: 1.2, unidad: 'Metros', precio: 12500 };
-    const centimeterItem = { codigo: 'TEPCO', detalle: 'Piel', largo: 100, ancho: 120, unidad: 'Centimetros', precio: 12500 };
-    const dimensionsMeter = ledger.normalizeBaseDimensionsCm(meterItem);
-    const dimensionsCm = ledger.normalizeBaseDimensionsCm(centimeterItem);
+test('fabric, foam, and mesh materials use their Excel-compatible area bases', () => {
+    const fabric = { codigo: 'TEPCO', detalle: 'TELA PIEL DE CONEJO', largo: 1, ancho: 1.2, unidad: 'Metros', precio: 12500 };
+    const foam = { codigo: 'ESPUMA', detalle: 'ESPUMA', largo: 1, ancho: 2, unidad: 'Metros', precio: 64400 };
+    const mesh = { codigo: 'MALL', detalle: 'MALLA', largo: 1, ancho: 12, unidad: 'Metros', precio: 15000 };
 
-    assert.deepEqual(dimensionsMeter, { lengthCm: 100, widthCm: 120 });
-    assert.deepEqual(dimensionsCm, { lengthCm: 100, widthCm: 120 });
-    assert.equal(ledger.areaMaterialUsage(meterItem, 2500), ledger.areaMaterialUsage(centimeterItem, 2500));
+    assert.deepEqual(ledger.normalizeBaseDimensionsCm(fabric), { lengthCm: 100, widthCm: 100 });
+    assert.deepEqual(ledger.normalizeBaseDimensionsCm(foam), { lengthCm: 100, widthCm: 200 });
+    assert.deepEqual(ledger.normalizeBaseDimensionsCm(mesh), { lengthCm: 100, widthCm: 1200 });
+
+    assert.equal(Math.round(ledger.areaMaterialCost(fabric, 50, 50, 1)), 3125);
+    assert.equal(Math.round(ledger.areaMaterialCost(fabric, 50, 50, 2)), 6250);
+    assert.equal(Math.round(ledger.areaMaterialCost(foam, 50, 50, 1)), 8050);
+    assert.equal(Math.round(ledger.areaMaterialCost(mesh, 25, 30, 1)), 94);
 });
 
 test('finished-product stock and available stock reconcile through consignments and returns', () => {
