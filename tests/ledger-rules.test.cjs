@@ -83,6 +83,112 @@ test('costing follows the configured waste, fixed-cost fallback, and margin form
     assert.equal(Math.round(estimate.public), 81802);
 });
 
+test('product fixed-cost adjustment keeps the automatic default and calculates minute/manual overrides', () => {
+    const config = { fixedMonthly: 480000, fixedMinutesAvailable: 4800, unitsPerMonth: 40, fixedRate: .02, laborPerMinute: 100, wholesaleMargin: .25, publicMargin: .30 };
+    const common = { directCost: 55059, laborMinutes: 120 };
+    const automatic = ledger.resolveProductFixedCost(common, config);
+    assert.equal(automatic.fixedCost, 12000);
+    assert.equal(automatic.automaticCost, 12000);
+    assert.equal(automatic.mode, 'automatic');
+    assert.equal(Math.round((55059 + automatic.fixedCost) / .75), 89412);
+    assert.equal(Math.round((55059 + automatic.fixedCost) / .70), 95799);
+
+    const byMinutes = ledger.resolveProductFixedCost({ ...common, fixedCostMinutes: 150, reason: 'Ajuste de producción' }, config);
+    assert.equal(byMinutes.fixedCostPerMinute, 100);
+    assert.equal(byMinutes.fixedCost, 15000);
+    assert.equal(byMinutes.difference, 3000);
+    const minuteTotal = 55059 + byMinutes.fixedCost;
+    assert.equal(Math.round(minuteTotal), 70059);
+    assert.deepEqual(ledger.pricesFromMargin(minuteTotal, config), {
+        wholesale: minuteTotal / .75,
+        public: minuteTotal / .70,
+        wholesalePrice: minuteTotal / .75,
+        publicPrice: minuteTotal / .70
+    });
+    assert.equal(Math.round(minuteTotal / .75), 93412);
+    assert.equal(Math.round(minuteTotal / .70), 100084);
+
+    const manual = ledger.resolveProductFixedCost({ ...common, manualFixedCost: 9000, reason: 'Acuerdo comercial' }, config);
+    assert.equal(manual.fixedCost, 9000);
+    assert.equal(55059 + manual.fixedCost, 64059);
+    assert.equal(Math.round((55059 + manual.fixedCost) / .75), 85412);
+    assert.equal(Math.round((55059 + manual.fixedCost) / .70), 91513);
+
+    const both = ledger.resolveProductFixedCost({ ...common, fixedCostMinutes: 150, manualFixedCost: 9000, reason: 'Prioridad manual' }, config);
+    assert.equal(both.mode, 'manual');
+    assert.equal(both.fixedCost, 9000);
+});
+
+test('fixed-cost inputs reject negatives and require a reason only when an adjustment is used', () => {
+    const config = { fixedMonthly: 480000, fixedMinutesAvailable: 4800, unitsPerMonth: 40, laborPerMinute: 100 };
+    const common = { directCost: 55059, laborMinutes: 120 };
+    assert.equal(ledger.resolveProductFixedCost({ ...common, fixedCostMinutes: 0 }, config).valid, true);
+    assert.equal(ledger.resolveProductFixedCost({ ...common, fixedCostMinutes: -1, reason: 'Inválido' }, config).valid, false);
+    assert.equal(ledger.resolveProductFixedCost({ ...common, manualFixedCost: -1, reason: 'Inválido' }, config).valid, false);
+    assert.equal(ledger.resolveProductFixedCost({ ...common, fixedCostMinutes: 150 }, config).valid, false);
+    assert.equal(ledger.resolveProductFixedCost({ ...common, manualFixedCost: 0 }, config).valid, false);
+    const zeroManual = ledger.resolveProductFixedCost({ ...common, manualFixedCost: 0, reason: 'Costo absorbido' }, config);
+    assert.equal(zeroManual.valid, true);
+    assert.equal(zeroManual.fixedCost, 0);
+});
+
+test('COSTOS processes eight material lines, including unused and partially filled slots', () => {
+    const materials = [
+        { codigo: 'PIELCON', detalle: 'Piel', precio: 12500, ancho: 100, largo: 120, unidad: 'cm' },
+        { codigo: 'CERRO SPORT', detalle: 'Cerro', precio: 4500, ancho: 100, largo: 120, unidad: 'cm' }
+    ];
+    const eightLines = [
+        { codigo: 'PIELCON', ancho: 82, largo: 82, cantidad: 1 },
+        { codigo: 'PIELCON', ancho: 30, largo: 253, cantidad: 1 },
+        { codigo: 'CERRO SPORT', ancho: 82, largo: 82, cantidad: 3 },
+        { codigo: 'CERRO SPORT', ancho: 30, largo: 253, cantidad: 1 },
+        {}, {}, {}, {}
+    ];
+    const complete = ledger.calculateCostingMaterialLines(eightLines, materials);
+    assert.equal(complete.length, 8);
+    assert.deepEqual(complete.map(line => line.status), ['used', 'used', 'used', 'used', 'unused', 'unused', 'unused', 'unused']);
+    assert.equal(Math.round(complete.reduce((sum, line) => sum + line.cost, 0)), 25321);
+
+    const partial = ledger.calculateCostingMaterialLines([
+        { codigo: 'PIELCON', ancho: 82, largo: 82, cantidad: 1 },
+        { ancho: 30, largo: 253, cantidad: 1 },
+        { codigo: 'CERRO SPORT', ancho: 82, largo: 82, cantidad: 1 }, {}, {}, {}, {}, {}
+    ], materials);
+    assert.deepEqual(partial.slice(0, 3).map(line => line.status), ['used', 'error', 'used']);
+    assert.match(partial[1].message, /Materia prima 2: seleccione el material/);
+    assert.ok(partial[0].cost > 0 && partial[2].cost > 0);
+    assert.equal(partial.slice(3).every(line => line.status === 'unused'), true);
+});
+
+test('fabricating one unit consumes one exact ETIQUETA plus closure, cotton, and slider stock', () => {
+    const costRecord = {
+        materials: [], closureCode: 'CIERRE', closureQuantity: 100,
+        cottonCode: 'ALGODON', cottonQuantity: 50,
+        sliderCode: 'DESLIZADOR', sliderQuantity: 2
+    };
+    const materials = [
+        { codigo: 'CIERRE', detalle: 'Cierre' },
+        { codigo: 'ALGODON', detalle: 'Relleno' },
+        { codigo: 'DESLIZADOR', detalle: 'Deslizador' },
+        { codigo: 'ETIQUETA', detalle: 'Etiqueta' }
+    ];
+    const requirements = ledger.productionMaterialRequirements(costRecord, 1, materials);
+    assert.deepEqual(requirements, [
+        { codigo: 'CIERRE', detalle: 'Cierre', cantidad: 100 },
+        { codigo: 'ALGODON', detalle: 'Relleno', cantidad: 50 },
+        { codigo: 'DESLIZADOR', detalle: 'Deslizador', cantidad: 2 },
+        { codigo: 'ETIQUETA', detalle: 'Etiqueta', cantidad: 1 }
+    ]);
+    assert.throws(() => ledger.productionMaterialRequirements(costRecord, 1, materials.slice(0, 3)), /ETIQUETA.*no existe/);
+
+    const purchases = requirements.map(item => ({ type: 'compraMP', codigo: item.codigo, cantidad: item.cantidad + (item.codigo === 'ETIQUETA' ? 9 : 0), fecha: '2026-12-01' }));
+    const afterManufacture = [...purchases, ...requirements.map(item => ({ type: 'consumoMP', codigo: item.codigo, cantidad: item.cantidad, fecha: '2026-12-02' }))];
+    assert.equal(ledger.materialStockAt(afterManufacture, 'ETIQUETA', '2026-12-02'), 9);
+    for (const item of requirements.filter(row => row.codigo !== 'ETIQUETA')) {
+        assert.equal(ledger.materialStockAt(afterManufacture, item.codigo, '2026-12-02'), 0);
+    }
+});
+
 test('fixed-cost estimate uses its own percentage, independent of waste', () => {
     const base = ledger.calculateCost({ materials: 100000 }, { wasteRate: .02, fixedRate: .02, unitsPerMonth: 0 });
     const highWaste = ledger.calculateCost({ materials: 100000 }, { wasteRate: .10, fixedRate: .02, unitsPerMonth: 0 });
@@ -248,7 +354,8 @@ test('production requirements scale recipe areas and components by the batch siz
     const materials = [
         { codigo: 'FAB-1', detalle: 'Tela', ancho: 100, largo: 100 },
         { codigo: 'ZIP-1', detalle: 'Cierre' },
-        { codigo: 'FILL-1', detalle: 'Relleno' }
+        { codigo: 'FILL-1', detalle: 'Relleno' },
+        { codigo: 'ETIQUETA', detalle: 'Etiqueta' }
     ];
 
     assert.deepEqual(
@@ -256,7 +363,8 @@ test('production requirements scale recipe areas and components by the batch siz
         [
             { codigo: 'FAB-1', detalle: 'Tela', cantidad: 0.63 },
             { codigo: 'ZIP-1', detalle: 'Cierre', cantidad: 90 },
-            { codigo: 'FILL-1', detalle: 'Relleno', cantidad: 150 }
+            { codigo: 'FILL-1', detalle: 'Relleno', cantidad: 150 },
+            { codigo: 'ETIQUETA', detalle: 'Etiqueta', cantidad: 3 }
         ]
     );
 });
@@ -268,7 +376,7 @@ test('production recipe subtracts only a matching retal area and rejects invalid
         cottonQuantity: 0,
         sliderQuantity: 0
     };
-    const materials = [{ codigo: 'FAB-1', detalle: 'Tela', ancho: 100, largo: 100 }];
+    const materials = [{ codigo: 'FAB-1', detalle: 'Tela', ancho: 100, largo: 100 }, { codigo: 'ETIQUETA', detalle: 'Etiqueta' }];
 
     assert.deepEqual(
         ledger.productionMaterialRequirements(
@@ -277,7 +385,7 @@ test('production recipe subtracts only a matching retal area and rejects invalid
             materials,
             { materialCode: 'FAB-1', usedAreaCm2: 1000 }
         ),
-        [{ codigo: 'FAB-1', detalle: 'Tela', cantidad: 0.2 }]
+        [{ codigo: 'FAB-1', detalle: 'Tela', cantidad: 0.2 }, { codigo: 'ETIQUETA', detalle: 'Etiqueta', cantidad: 2 }]
     );
     assert.throws(
         () => ledger.productionMaterialRequirements(costRecord, 2, materials, {
@@ -314,9 +422,9 @@ test('isolated cost modes keep pre-elaborated stock separate from fabrication co
         cottonQuantity: 0,
         sliderQuantity: 0
     };
-    const materials = [{ codigo: 'FAB-1', detalle: 'Tela', ancho: 100, largo: 100 }];
+    const materials = [{ codigo: 'FAB-1', detalle: 'Tela', ancho: 100, largo: 100 }, { codigo: 'ETIQUETA', detalle: 'Etiqueta' }];
     const requirements = ledger.productionMaterialRequirements(costRecord, 2, materials);
-    assert.deepEqual(requirements, [{ codigo: 'FAB-1', detalle: 'Tela', cantidad: 0.08 }]);
+    assert.deepEqual(requirements, [{ codigo: 'FAB-1', detalle: 'Tela', cantidad: 0.08 }, { codigo: 'ETIQUETA', detalle: 'Etiqueta', cantidad: 2 }]);
 
     const movements = [
         { id: 'mp-purchase', type: 'compraMP', codigo: 'FAB-1', cantidad: 1, fecha: '2026-12-01' },

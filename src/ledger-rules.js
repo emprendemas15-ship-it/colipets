@@ -44,6 +44,48 @@
         return { direct, waste, fixed, estimatedFixed, total, ...prices };
     }
 
+    function resolveProductFixedCost(input = {}, config = {}) {
+        const direct = Number(input.directCost || 0);
+        const fixedMinutesRaw = input.fixedCostMinutes;
+        const manualCostRaw = input.manualFixedCost;
+        const hasManualCost = manualCostRaw !== undefined && manualCostRaw !== null && String(manualCostRaw).trim() !== '';
+        const fixedMinutes = fixedMinutesRaw === undefined || fixedMinutesRaw === null || String(fixedMinutesRaw).trim() === '' ? 0 : Number(fixedMinutesRaw);
+        const manualCost = hasManualCost ? Number(manualCostRaw) : null;
+        const reason = String(input.reason || '').trim();
+        const units = Number(config.unitsPerMonth || 0);
+        const estimatedFixed = units <= 0;
+        const automaticCost = estimatedFixed ? direct * Number(config.fixedRate ?? 0.02) : Number(config.fixedMonthly ?? 800000) / units;
+        const availableMinutes = Number(config.fixedMinutesAvailable || 0);
+        const fixedCostPerMinute = availableMinutes > 0
+            ? Number(config.fixedMonthly ?? 800000) / availableMinutes
+            : Number(config.laborPerMinute || 0);
+        const errors = [];
+
+        if (!Number.isFinite(fixedMinutes) || fixedMinutes < 0) errors.push('Los minutos para costo fijo no pueden ser negativos.');
+        if (hasManualCost && (!Number.isFinite(manualCost) || manualCost < 0)) errors.push('El costo fijo manual no puede ser negativo.');
+
+        const usesMinutes = fixedMinutes > 0;
+        const usesAdjustment = hasManualCost || usesMinutes;
+        if (usesAdjustment && !reason) errors.push('Ingrese el motivo del ajuste del costo fijo.');
+
+        const mode = hasManualCost ? 'manual' : usesMinutes ? 'fixed_minutes' : 'automatic';
+        const fixedCost = hasManualCost ? manualCost : usesMinutes ? fixedMinutes * fixedCostPerMinute : automaticCost;
+        return {
+            valid: errors.length === 0,
+            errors,
+            mode,
+            usesAdjustment,
+            estimatedFixed,
+            automaticCost,
+            fixedCost,
+            fixedCostPerMinute,
+            fixedMinutes: usesMinutes ? fixedMinutes : null,
+            manualCost: hasManualCost ? manualCost : null,
+            reason: usesAdjustment ? reason : '',
+            difference: fixedCost - automaticCost
+        };
+    }
+
     function pricesFromMargin(cost, config = {}) {
         const wholesale = Number(cost) / (1 - Number(config.wholesaleMargin ?? 0.25));
         const publicPrice = Number(cost) / (1 - Number(config.publicMargin ?? 0.30));
@@ -185,6 +227,37 @@
         }
         const usage = areaMaterialUsage(item, width * length * count);
         return usage * price;
+    }
+
+    function calculateCostingMaterialLines(rows, materialCatalog) {
+        const sourceRows = Array.isArray(rows) ? rows : [];
+        const materials = Array.isArray(materialCatalog) ? materialCatalog : [];
+        return Array.from({ length: 8 }, (_, index) => {
+            const slot = index + 1, row = sourceRows[index] || {};
+            const code = String(row.codigo || '').trim().toUpperCase();
+            const width = Number(row.ancho) || 0, length = Number(row.largo) || 0;
+            const quantityInput = Number(row.cantidad) || 0, quantity = quantityInput || 1;
+            const hasOtherInput = width !== 0 || length !== 0 || quantityInput !== 0;
+            const error = message => ({ slot, status: 'error', codigo: code, cost: 0, message });
+            if (!code) return hasOtherInput
+                ? error(`Materia prima ${slot}: seleccione el material o deje sus medidas y cantidad en cero.`)
+                : { slot, status: 'unused', codigo: '', cost: 0, message: '' };
+
+            const item = materials.find(material => material && !material.archived && String(material.codigo || '').trim().toUpperCase() === code);
+            if (!item) return error(`Materia prima ${slot}: el código ${code} no existe o está archivado.`);
+            if (width <= 0 || length <= 0 || quantity <= 0) return error(`Materia prima ${slot}: ancho, largo y cantidad deben ser mayores que cero.`);
+            if (item.unitDimensionsAmbiguous) return error(`Materia prima ${slot} (${code}): concilie sus unidades y dimensiones en INVENTARIO_MP antes de costear.`);
+            const dimensions = normalizeBaseDimensionsCm(item), baseArea = dimensions.widthCm * dimensions.lengthCm;
+            if (!Number.isFinite(baseArea) || baseArea <= 0) return error(`Materia prima ${slot} (${code}): registre ancho y largo base mayores que cero en INVENTARIO_MP.`);
+            if (!Number.isFinite(Number(item.precio)) || Number(item.precio) <= 0) return error(`Materia prima ${slot} (${code}): registre un costo unitario mayor que cero.`);
+            try {
+                const cost = areaMaterialCost(item, width, length, quantity);
+                if (!Number.isFinite(cost)) return error(`Materia prima ${slot} (${code}): no se pudo calcular un costo válido.`);
+                return { slot, status: 'used', codigo: item.codigo, detalle: item.detalle || '', width, length, quantity, cost, message: '' };
+            } catch (cause) {
+                return error(`Materia prima ${slot} (${code}): ${cause.message}`);
+            }
+        });
     }
 
     function countsByPeriod(records, getPeriod) {
@@ -415,6 +488,8 @@
             }
             if (quantity > 0) addRequirement(costRecord[codeKey], quantity * produced);
         }
+
+        addRequirement('ETIQUETA', produced);
 
         return [...requirements.values()].map(item => ({
             ...item,
@@ -661,6 +736,7 @@
         consignedStockAt,
         normalizeBaseDimensionsCm,
         calculateCost,
+        resolveProductFixedCost,
         pricesFromMargin,
         findMaterialByExactCode,
         suggestSpecialMaterialCode,
@@ -672,6 +748,7 @@
         restoreProductCost,
         areaMaterialUsage,
         areaMaterialCost,
+        calculateCostingMaterialLines,
         creditBalanceAt,
         receivableAt,
         calculateMonthlyBalance,
