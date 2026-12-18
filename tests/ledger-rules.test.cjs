@@ -30,26 +30,26 @@ test('piel de conejo 50 x 50 reproduces the Excel area and rounding method', () 
     };
 
     const rawCost = ledger.areaMaterialCost(rabbitSkin, 50, 50, 1);
-    assert.equal(rawCost, 12500 * (2500 / 10000));
-    assert.equal(Math.round(rawCost), 3125);
+    assert.equal(rawCost, 12500 * (2500 / 12000));
+    assert.equal(Math.round(rawCost), 2604);
 
     const directCost = rawCost;
     const wasteCost = directCost * 0.02;
     const fixedCost = directCost * 0.02;
     const totalCost = directCost + wasteCost + fixedCost;
-    assert.equal(Math.round(wasteCost), 63);
-    assert.equal(Math.round(fixedCost), 63);
-    assert.equal(Math.round(totalCost), 3250);
-    assert.equal(Math.round(totalCost / 0.70), 4643);
-    assert.equal(Math.round(totalCost / 0.60), 5417);
+    assert.equal(Math.round(wasteCost), 52);
+    assert.equal(Math.round(fixedCost), 52);
+    assert.equal(Math.round(totalCost), 2708);
+    assert.equal(Math.round(totalCost / 0.75), 3611);
+    assert.equal(Math.round(totalCost / 0.70), 3869);
 
     const changedPrice = { ...rabbitSkin, precio: 15000 };
-    const originalRecord = { totalCost: Math.round(totalCost), wholesalePrice: Math.round(totalCost / 0.70), publicPrice: Math.round(totalCost / 0.60) };
+    const originalRecord = { totalCost: Math.round(totalCost), wholesalePrice: Math.round(totalCost / 0.75), publicPrice: Math.round(totalCost / 0.70) };
     const changedCost = ledger.areaMaterialCost(changedPrice, 50, 50, 1);
-    assert.equal(Math.round(changedCost), 3750);
-    assert.equal(originalRecord.totalCost, 3250);
-    assert.equal(originalRecord.wholesalePrice, 4643);
-    assert.equal(originalRecord.publicPrice, 5417);
+    assert.equal(Math.round(changedCost), 3125);
+    assert.equal(originalRecord.totalCost, 2708);
+    assert.equal(originalRecord.wholesalePrice, 3611);
+    assert.equal(originalRecord.publicPrice, 3869);
 });
 
 test('fabric, foam, and mesh materials use their Excel-compatible area bases', () => {
@@ -57,14 +57,91 @@ test('fabric, foam, and mesh materials use their Excel-compatible area bases', (
     const foam = { codigo: 'ESPUMA', detalle: 'ESPUMA', largo: 1, ancho: 2, unidad: 'Metros', precio: 64400 };
     const mesh = { codigo: 'MALL', detalle: 'MALLA', largo: 1, ancho: 12, unidad: 'Metros', precio: 15000 };
 
-    assert.deepEqual(ledger.normalizeBaseDimensionsCm(fabric), { lengthCm: 100, widthCm: 100 });
+    assert.deepEqual(ledger.normalizeBaseDimensionsCm(fabric), { lengthCm: 100, widthCm: 120 });
     assert.deepEqual(ledger.normalizeBaseDimensionsCm(foam), { lengthCm: 100, widthCm: 200 });
     assert.deepEqual(ledger.normalizeBaseDimensionsCm(mesh), { lengthCm: 100, widthCm: 1200 });
 
-    assert.equal(Math.round(ledger.areaMaterialCost(fabric, 50, 50, 1)), 3125);
-    assert.equal(Math.round(ledger.areaMaterialCost(fabric, 50, 50, 2)), 6250);
+    assert.equal(Math.round(ledger.areaMaterialCost(fabric, 50, 50, 1)), 2604);
+    assert.equal(Math.round(ledger.areaMaterialCost(fabric, 50, 50, 2)), 5208);
     assert.equal(Math.round(ledger.areaMaterialCost(foam, 50, 50, 1)), 8050);
     assert.equal(Math.round(ledger.areaMaterialCost(mesh, 25, 30, 1)), 94);
+});
+
+test('costing follows the configured waste, fixed-cost fallback, and margin formulas', () => {
+    const normal = ledger.calculateCost({ materials: 14910 + 10411 + 14638, closure: 1650, cotton: 0, slider: 400, labor: 12000, thread: 1000, label: 50 }, { wasteRate: .02, fixedMonthly: 800000, unitsPerMonth: 40, wholesaleMargin: .25, publicMargin: .30 });
+    assert.equal(Math.round(normal.direct), 55059);
+    assert.equal(Math.round(normal.waste), 1101);
+    assert.equal(normal.fixed, 20000);
+    assert.equal(Math.round(normal.total), 76160);
+    assert.equal(Math.round(normal.wholesale), 101547);
+    assert.equal(Math.round(normal.public), 108800);
+    const estimate = ledger.calculateCost({ materials: 55059 }, { wasteRate: .02, unitsPerMonth: 0, wholesaleMargin: .25, publicMargin: .30 });
+    assert.equal(estimate.estimatedFixed, true);
+    assert.equal(Math.round(estimate.fixed), 1101);
+    assert.equal(Math.round(estimate.total), 57261);
+    assert.equal(Math.round(estimate.wholesale), 76348);
+    assert.equal(Math.round(estimate.public), 81802);
+});
+
+test('fixed-cost estimate uses its own percentage, independent of waste', () => {
+    const base = ledger.calculateCost({ materials: 100000 }, { wasteRate: .02, fixedRate: .02, unitsPerMonth: 0 });
+    const highWaste = ledger.calculateCost({ materials: 100000 }, { wasteRate: .10, fixedRate: .02, unitsPerMonth: 0 });
+    assert.equal(base.fixed, 2000);
+    assert.equal(highWaste.fixed, 2000);
+    assert.equal(highWaste.waste, 10000);
+});
+
+test('TELA ALGODON does not match the exact ALGODON filling material code', () => {
+    const materials = [{ codigo: 'TELA ALGODON', detalle: 'Tela algodón estampada' }, { codigo: 'ALGODON', detalle: 'Relleno' }];
+    assert.equal(ledger.findMaterialByExactCode(materials, 'ALGODON').detalle, 'Relleno');
+    assert.equal(ledger.findMaterialByExactCode(materials, 'TELA'), undefined);
+});
+
+test('COSTOS and fabrication plan use identical margin prices for the same product cost', () => {
+    const config = { wholesaleMargin: .25, publicMargin: .30 };
+    const costModule = ledger.calculateCost({ materials: 50000 }, config);
+    const fabricationPlanPrices = ledger.pricesFromMargin(costModule.total, config);
+    assert.equal(fabricationPlanPrices.wholesalePrice, costModule.wholesale);
+    assert.equal(fabricationPlanPrices.publicPrice, costModule.public);
+    assert.equal(fabricationPlanPrices.public, costModule.total / (1 - config.publicMargin));
+});
+
+test('restoring a product from its pre-change cost record preserves saved cost and prices', () => {
+    const record = { totalCost: 76160, wholesalePrice: 101547, publicPrice: 108800, laborCost: 12000, wasteCost: 1101, fixedCost: 20000 };
+    const product = ledger.restoreProductCost({ codigo: 'BED-1', costo: 1, mayorista: 2, publico: 3 }, record);
+    assert.deepEqual([product.costo, product.mayorista, product.publico], [76160, 101547, 108800]);
+});
+
+test('a closed month remains immutable when a product cost is restored', () => {
+    const movements = [{ id: 'sale-1', type: 'venta', fecha: '2026-11-10', valor: 1000 }];
+    const balances = [{ period: '2026-11', recaudo: 1000 }];
+    const product = ledger.restoreProductCost({ codigo: 'BED-1' }, { totalCost: 10, wholesalePrice: 12, publicPrice: 14 });
+    assert.equal(product.costo, 10);
+    assert.equal(ledger.assertClosedPeriodIntegrity(movements, movements, balances, balances), true);
+});
+
+test('meter and centimeter dimension units do not use material names to override inventory sizes', () => {
+    assert.deepEqual(ledger.normalizeBaseDimensionsCm({ codigo: 'X', detalle: 'TELA ALGODÓN', largo: 1, ancho: 1.2, unidad: 'm' }), { lengthCm: 100, widthCm: 120 });
+    assert.deepEqual(ledger.normalizeBaseDimensionsCm({ codigo: 'X', detalle: 'TELA', largo: 100, ancho: 120, unidad: 'cm' }), { lengthCm: 100, widthCm: 120 });
+});
+
+test('round bed example uses registered 1 by 1.2 meter bases and returns expected suggested prices', () => {
+    const skin = { precio: 12500, largo: 1, ancho: 1.2, unidad: 'm' };
+    const sport = { precio: 4500, largo: 1, ancho: 1.2, unidad: 'm' };
+    const skinCost = ledger.areaMaterialCost(skin, 82, 82, 1) + ledger.areaMaterialCost(skin, 253, 30, 1);
+    const sportCost = ledger.areaMaterialCost(sport, 82, 82, 3) + ledger.areaMaterialCost(sport, 253, 30, 1);
+    const cottonCost = 13000 / 1000 * 1126;
+    const closureCost = 1500 / 100 * 110;
+    assert.equal(Math.round(skinCost), 14910);
+    assert.equal(Math.round(sportCost), 10411);
+    assert.equal(Math.round(cottonCost), 14638);
+    assert.equal(Math.round(closureCost), 1650);
+    const direct = skinCost + sportCost + cottonCost + closureCost + 400 + 120 * 100 + 1000 + 50;
+    const full = ledger.calculateCost({ materials: Math.round(skinCost) + Math.round(sportCost), cotton: Math.round(cottonCost), closure: Math.round(closureCost), slider: 400, labor: 12000, thread: 1000, label: 50 }, { wasteRate: .02, fixedMonthly: 800000, unitsPerMonth: 40, wholesaleMargin: .25, publicMargin: .30 });
+    assert.equal(Math.round(direct), 55059);
+    assert.equal(Math.round(full.total), 76160);
+    assert.equal(Math.round(full.wholesale), 101547);
+    assert.equal(Math.round(full.public), 108800);
 });
 
 test('finished-product stock and available stock reconcile through consignments and returns', () => {

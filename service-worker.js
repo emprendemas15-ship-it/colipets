@@ -1,14 +1,14 @@
-const CACHE_NAME = 'colipets-shell-v42';
+const CACHE_NAME = 'colipets-shell-v43';
 const APP_SHELL = [
     './',
     './index.html',
     './manifest.webmanifest',
     './src/app.css',
-    './src/legacy/clean-baseline.js?v=42',
+    './src/legacy/clean-baseline.js?v=43',
     './src/legacy/original-calculator.js',
-    './src/app.js?v=42',
-    './src/cloud-sync.js?v=42',
-    './src/ledger-rules.js?v=42',
+    './src/app.js?v=43',
+    './src/cloud-sync.js?v=43',
+    './src/ledger-rules.js?v=43',
     './src/supabase-config.js',
     './icons/icon-192.png',
     './icons/icon-512.png'

@@ -406,7 +406,8 @@ let inventarioMP = JSON.parse(localStorage.getItem("taller_mp_vla")) || [];
             }
 
             const minutos = parseFloat(document.getElementById('minutosMO').value) || 0;
-            const costoMO = minutos * 100;
+            const costing = JSON.parse(localStorage.getItem("taller_config_v1") || "{}").costing || {};
+            const costoMO = minutos * Number(costing.laborPerMinute || 100);
             document.getElementById('lblCostoMO').innerText = formatoMoneda(costoMO);
 
             const cierreCm = parseFloat(document.getElementById('cantCierre').value) || 0;
@@ -427,11 +428,11 @@ let inventarioMP = JSON.parse(localStorage.getItem("taller_mp_vla")) || [];
             const costoHiloNylon = Math.max(0, Number(document.getElementById('costoHiloNylon')?.value) || 0);
             document.getElementById('lblCostoHiloNylon').innerText = formatoMoneda(costoHiloNylon);
             const sumaTotal = sumaMP + costoMO + costoCierre + costoAlgodon + costoDeslizador + costoHiloNylon;
-            const desperdicio = sumaTotal * 0.02;
-            const costoFijo = sumaTotal * 0.02;
+            const desperdicio = sumaTotal * Number(costing.wasteRate ?? 0.02);
+           const costoFijo = Number(costing.unitsPerMonth) > 0 ? Number(costing.fixedMonthly || 800000) / Number(costing.unitsPerMonth) : sumaTotal * Number(costing.fixedRate ?? 0.02);
             const totalFinal = sumaTotal + desperdicio + costoFijo;
-            const precioMayor = totalFinal / (1 - 0.3);
-            const precioPublico = totalFinal / (1 - 0.4);
+            const precioMayor = totalFinal / (1 - 0.25);
+            const precioPublico = totalFinal / (1 - 0.30);
 
             document.getElementById('resDesperdicio').innerText = formatoMoneda(desperdicio);
             document.getElementById('resCostoFijo').innerText = formatoMoneda(costoFijo);

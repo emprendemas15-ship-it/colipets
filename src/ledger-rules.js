@@ -24,17 +24,39 @@
             return { lengthCm: 0, widthCm: 0 };
         }
         const unit = String(item && item.unidad || '').trim().toLowerCase();
-        const description = String((item && item.detalle) || (item && item.codigo) || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
-        const isFabric = /TELA|PIEL|CERR|CERRO|CONEJO|TEXTIL|NAVIDAD|SPORT/.test(description);
-        if (isFabric && /m|metr/.test(unit)) {
-            return { lengthCm: 100, widthCm: 100 };
-        }
-        const isMeter = /^(m|metro|metros|m\.|metros?)(\s|$)/i.test(unit) ||
-            /met[r]?o/i.test(unit);
+        const isMeter = /^(m|metro|metros|m\.)$/i.test(unit);
+        const isCentimeter = /^(cm|cent[ií]metro|cent[ií]metros)$/i.test(unit);
         if (isMeter) {
             return { lengthCm: rawLength * 100, widthCm: rawWidth * 100 };
         }
+        if (isCentimeter) return { lengthCm: rawLength, widthCm: rawWidth };
         return { lengthCm: rawLength, widthCm: rawWidth };
+    }
+
+    function calculateCost(input, config = {}) {
+        const direct = Number(input.materials || 0) + Number(input.labor || 0) + Number(input.closure || 0) + Number(input.cotton || 0) + Number(input.slider || 0) + Number(input.thread || 0) + Number(input.label || 0);
+        const waste = direct * Number(config.wasteRate ?? 0.02);
+        const units = Number(config.unitsPerMonth || 0), fixedMonthly = Number(config.fixedMonthly ?? 800000);
+        const estimatedFixed = units <= 0;
+        const fixed = estimatedFixed ? direct * Number(config.fixedRate ?? 0.02) : fixedMonthly / units;
+        const total = direct + waste + fixed;
+        const prices = pricesFromMargin(total, config);
+        return { direct, waste, fixed, estimatedFixed, total, ...prices };
+    }
+
+    function pricesFromMargin(cost, config = {}) {
+        const wholesale = Number(cost) / (1 - Number(config.wholesaleMargin ?? 0.25));
+        const publicPrice = Number(cost) / (1 - Number(config.publicMargin ?? 0.30));
+        return { wholesale, public: publicPrice, wholesalePrice: wholesale, publicPrice };
+    }
+
+    function findMaterialByExactCode(materials, code) {
+        const normalized = String(code || '').trim().toUpperCase();
+        return (materials || []).find(item => String(item && item.codigo || '').trim().toUpperCase() === normalized);
+    }
+
+    function restoreProductCost(product, record) {
+        return Object.assign(product, { costo: Number(record.totalCost), costoMO: Number(record.laborCost) || 0, desperdicio: Number(record.wasteCost) || 0, costoFijo: Number(record.fixedCost) || 0, mayorista: Number(record.wholesalePrice), publico: Number(record.publicPrice) });
     }
 
     function areaMaterialUsage(item, areaCm2) {
@@ -533,6 +555,10 @@
         productionMaterialRequirements,
         consignedStockAt,
         normalizeBaseDimensionsCm,
+        calculateCost,
+        pricesFromMargin,
+        findMaterialByExactCode,
+        restoreProductCost,
         areaMaterialUsage,
         areaMaterialCost,
         creditBalanceAt,

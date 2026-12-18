@@ -215,6 +215,16 @@ test('balance snapshots merge by period without duplicating closed months', () =
     assert.deepEqual(merged[0].reportSnapshot, snapshot.reportSnapshot);
 });
 
+test('cost settings storage key is included in client merge and generic Supabase state sync', () => {
+    const key = 'taller_config_v1';
+    const local = { fondoInicial: 100, costing: { wasteRate: .10, fixedRate: .02, unitsPerMonth: 0 } };
+    const cloud = { fondoInicial: 50, costing: { fixedRate: .03, fixedMonthly: 900000 } };
+    const merged = mergeHelpers.mergeValue(local, cloud, key);
+    assert.deepEqual(merged, { fondoInicial: 50, costing: { wasteRate: .10, fixedRate: .03, unitsPerMonth: 0, fixedMonthly: 900000 } });
+    assert.match(source, /key\.startsWith\('taller_'\)/);
+    assert.match(tombstoneMigration, /colipets_merge_json\(v_current, p_data\)/);
+});
+
 test('cloud tombstones discard stale local records while preserving unrelated records', () => {
     const tombstones = [
         { id: 'taller_movimientos_v1:deleted-movement', key: 'taller_movimientos_v1', identity: 'deleted-movement' },
