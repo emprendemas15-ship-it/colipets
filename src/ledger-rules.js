@@ -55,6 +55,111 @@
         return (materials || []).find(item => String(item && item.codigo || '').trim().toUpperCase() === normalized);
     }
 
+    function suggestSpecialMaterialCode(code) {
+        const value = String(code || '').trim().toUpperCase().replace(/\s+/g, '');
+        const distance = (left, right) => {
+            const row = Array.from({ length: right.length + 1 }, (_, index) => index);
+            for (let i = 1; i <= left.length; i++) {
+                let diagonal = row[0]; row[0] = i;
+                for (let j = 1; j <= right.length; j++) {
+                    const above = row[j];
+                    row[j] = Math.min(row[j] + 1, row[j - 1] + 1, diagonal + (left[i - 1] === right[j - 1] ? 0 : 1));
+                    diagonal = above;
+                }
+            }
+            return row[right.length];
+        };
+        const ranked = ['ALGODON', 'CIERRE', 'DESLIZADOR'].map(candidate => ({ candidate, distance: distance(value, candidate) })).sort((a, b) => a.distance - b.distance);
+        return ranked[0] && ranked[0].distance <= 2 ? ranked[0].candidate : '';
+    }
+
+    function materialFormDefinition(material = {}, requestedMode = '') {
+        const unit = String(material.unidad || 'unidad').trim().toLowerCase();
+        const isLengthUnit = unit === 'cm' || unit === 'm';
+        const hasLength = Number(material.largo) > 0;
+        const hasWidth = Number(material.ancho) > 0;
+        const mode = isLengthUnit
+            ? (requestedMode === 'length' || requestedMode === 'area' ? requestedMode : hasWidth && hasLength ? 'area' : !hasWidth && hasLength ? 'length' : 'area')
+            : '';
+        const unitLabels = { cm: 'cm', m: 'm', g: 'g', kg: 'kg', unidad: 'unidad' };
+        const suffix = unitLabels[unit] || unit;
+        if (!isLengthUnit) {
+            if (unit === 'g' || unit === 'kg') {
+                return { unit, mode: '', fields: ['contenido'], priceLabel: 'Costo del paquete completo ($)', contentLabel: `Contenido (${suffix})`, rateLabel: unit === 'kg' ? 'Costo por gramo' : 'Costo por gramo', rateUnit: 'g' };
+            }
+            return { unit, mode: '', fields: ['precio'], priceLabel: 'Costo por unidad ($)', contentLabel: '', rateLabel: 'Costo por unidad', rateUnit: 'unidad' };
+        }
+        if (mode === 'length') {
+            return { unit, mode, fields: ['largo'], priceLabel: 'Costo del largo indicado ($)', lengthLabel: `Largo (${suffix})`, contentLabel: '', rateLabel: 'Costo por cm', rateUnit: 'cm' };
+        }
+        return { unit, mode: 'area', fields: ['ancho', 'largo'], priceLabel: 'Costo de la pieza completa ($)', widthLabel: `Ancho (${suffix})`, lengthLabel: `Largo (${suffix})`, contentLabel: '', rateLabel: unit === 'm' ? 'Costo por m²' : 'Costo por cm²', rateUnit: unit === 'm' ? 'm²' : 'cm²' };
+    }
+
+    function validateMaterialForm(data = {}, options = {}) {
+        const definition = materialFormDefinition(data, data.measurementMode || data.modoMedicion || '');
+        const errors = [];
+        const price = Number(data.precio);
+        if (!Number.isFinite(price) || price <= 0) errors.push('El costo debe ser mayor que cero.');
+        if (definition.unit === 'cm' || definition.unit === 'm') {
+            const length = Number(data.largo), width = Number(data.ancho);
+            if (definition.mode === 'area') {
+                if ((!Number.isFinite(length) || length <= 0) && !options.allowIncomplete) errors.push('Ingrese un largo mayor que cero.');
+                if ((!Number.isFinite(width) || width <= 0) && !options.allowIncomplete) errors.push('Ingrese un ancho mayor que cero.');
+            } else if ((!Number.isFinite(length) || length <= 0) && !options.allowIncomplete) errors.push('Ingrese un largo mayor que cero.');
+        } else if (definition.unit === 'g' || definition.unit === 'kg') {
+            const content = Number(data.contenidoUnidad);
+            if ((!Number.isFinite(content) || content <= 0) && !options.allowIncomplete) errors.push('El contenido del paquete debe ser mayor que cero.');
+        }
+        return { valid: errors.length === 0, errors, definition };
+    }
+
+    function materialUnitRate(material = {}, mode = '') {
+        const unit = String(material.unidad || 'unidad').trim().toLowerCase();
+        const price = Number(material.precio), definition = materialFormDefinition(material, mode);
+        if (!Number.isFinite(price) || price <= 0) throw new Error('El precio debe ser mayor que cero.');
+        if (unit === 'g' || unit === 'kg') {
+            const content = Number(material.contenidoUnidad);
+            const grams = content * (unit === 'kg' ? 1000 : 1);
+            if (!Number.isFinite(grams) || grams <= 0) throw new Error('El contenido del paquete debe ser mayor que cero.');
+            return { amount: price / grams, unit: 'g', label: 'Costo por gramo' };
+        }
+        if (unit === 'cm' || unit === 'm') {
+            const lengthCm = Number(material.largo) * (unit === 'm' ? 100 : 1);
+            if (!Number.isFinite(lengthCm) || lengthCm <= 0) throw new Error('El largo base debe ser mayor que cero.');
+            if (definition.mode === 'length') return { amount: price / lengthCm, unit: 'cm', label: 'Costo por cm' };
+            const widthCm = Number(material.ancho) * (unit === 'm' ? 100 : 1), areaCm2 = lengthCm * widthCm;
+            if (!Number.isFinite(areaCm2) || areaCm2 <= 0) throw new Error('El ancho y largo base deben ser mayores que cero.');
+            return unit === 'm'
+                ? { amount: price / (areaCm2 / 10000), unit: 'm²', label: 'Costo por m²' }
+                : { amount: price / areaCm2, unit: 'cm²', label: 'Costo por cm²' };
+        }
+        return { amount: price, unit: 'unidad', label: 'Costo por unidad' };
+    }
+
+    function newPackagePurchase(material = {}, packages) {
+        const unit = String(material.unidad || '').trim().toLowerCase();
+        if (unit !== 'g' && unit !== 'kg') throw new Error('La conversión a gramos aplica solo a materiales g/kg.');
+        const count = Number(packages), content = Number(material.contenidoUnidad), price = Number(material.precio);
+        if (!Number.isFinite(count) || count <= 0 || !Number.isFinite(content) || content <= 0 || !Number.isFinite(price) || price <= 0) {
+            throw new Error('Paquetes, contenido por presentación y precio del paquete deben ser mayores que cero.');
+        }
+        return { cantidad: count * content * (unit === 'kg' ? 1000 : 1), paquetes: count, contenidoPorPresentacion: content, unidadPresentacion: unit, valor: count * price };
+    }
+
+    function auditPackagePurchases(materials = [], movements = []) {
+        const catalog = new Map((materials || []).map(item => [String(item.codigo || '').trim().toUpperCase(), item]));
+        return (movements || []).filter(movement => movement.type === 'compraMP').flatMap(movement => {
+            if (Number.isFinite(Number(movement.cantidadPaquetes))) return [];
+            const material = catalog.get(String(movement.codigo || '').trim().toUpperCase());
+            if (!material || !['g', 'kg'].includes(String(material.unidad || '').trim().toLowerCase())) return [];
+            const unit = String(material.unidad).trim().toLowerCase(), gramsPerPackage = Number(material.contenidoUnidad) * (unit === 'kg' ? 1000 : 1);
+            if (!Number.isFinite(gramsPerPackage) || gramsPerPackage <= 0) return [];
+            const packageCount = Number(movement.cantidad) / gramsPerPackage, expectedValue = packageCount * Number(material.precio), value = Number(movement.valor);
+            if (!Number.isFinite(expectedValue) || !Number.isFinite(value) || Math.abs(expectedValue - value) < 0.01) return [];
+            return [{ movement, material, expectedValue, actualValue: value, packageCount }];
+        });
+    }
+
     function restoreProductCost(product, record) {
         return Object.assign(product, { costo: Number(record.totalCost), costoMO: Number(record.laborCost) || 0, desperdicio: Number(record.wasteCost) || 0, costoFijo: Number(record.fixedCost) || 0, mayorista: Number(record.wholesalePrice), publico: Number(record.publicPrice) });
     }
@@ -558,6 +663,12 @@
         calculateCost,
         pricesFromMargin,
         findMaterialByExactCode,
+        suggestSpecialMaterialCode,
+        materialFormDefinition,
+        validateMaterialForm,
+        materialUnitRate,
+        newPackagePurchase,
+        auditPackagePurchases,
         restoreProductCost,
         areaMaterialUsage,
         areaMaterialCost,

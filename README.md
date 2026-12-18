@@ -84,3 +84,8 @@ The Excel workbook, `outputs/`, local Node modules, and spreadsheet-analysis scr
 ## Cost formulas
 
 In **COSTOS**, area-based material cost is used area in cm2 divided by the recorded inventory base area (meter dimensions are converted to cm), multiplied by base price and quantity. Labor is minutes times the configurable rate. Closure, cotton, and slider use exact material codes; thread/nylon and label are entered in COP. Waste and fixed-cost fallback percentages are configured independently. Fixed cost per unit is monthly fixed costs divided by monthly production; if production is zero, the fixed-cost fallback rate applies. Wholesale and retail prices use margin over selling price. Calculations retain precision and round only for display.
+
+
+## Materias primas: unidades y compras
+
+En INVENTARIO_MP, el costo de tela o espuma cubre la pieza completa definida por ancho y largo. El costo de cierre por largo cubre la longitud base. Para g/kg, el costo indicado es el del paquete y el contenido se conserva en la unidad elegida; el costo unitario se calcula al consultar el costo por gramo. Las compras nuevas de estos paquetes solicitan cantidad de paquetes, calculan su valor como paquetes por precio del paquete y agregan al stock el peso equivalente en gramos. Los movimientos históricos se conservan; la pantalla de materias primas muestra compras cuyo valor no coincide con paquetes estimados por el contenido y el precio actual del catálogo.

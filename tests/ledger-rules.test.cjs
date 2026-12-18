@@ -144,6 +144,58 @@ test('round bed example uses registered 1 by 1.2 meter bases and returns expecte
     assert.equal(Math.round(full.public), 108800);
 });
 
+test('material form definitions, validation, and rates cover each supported unit', () => {
+    const unit = { unidad: 'unidad', precio: 200 };
+    const cotton = { unidad: 'g', precio: 13000, contenidoUnidad: 1000 };
+    const cottonKg = { unidad: 'kg', precio: 13000, contenidoUnidad: 1 };
+    const fabric = { unidad: 'm', precio: 12500, largo: 1, ancho: 1.2 };
+    const zipper = { unidad: 'cm', precio: 1500, largo: 100, ancho: 0 };
+    assert.deepEqual(ledger.materialFormDefinition(unit).fields, ['precio']);
+    assert.deepEqual(ledger.materialFormDefinition({ ...fabric, largo: 0, ancho: 0 }).fields, ['ancho', 'largo']);
+    assert.deepEqual(ledger.materialFormDefinition(zipper).fields, ['largo']);
+    assert.deepEqual(ledger.materialFormDefinition(cotton).fields, ['contenido']);
+    assert.equal(ledger.validateMaterialForm({ ...fabric, precio: 12500 }).valid, true);
+    assert.equal(ledger.validateMaterialForm({ ...fabric, precio: 12500, ancho: 0, measurementMode: 'area' }).valid, false);
+    assert.equal(ledger.validateMaterialForm({ ...fabric, precio: 12500, ancho: 0, measurementMode: 'area' }, { allowIncomplete: true }).valid, true);
+    assert.equal(ledger.validateMaterialForm({ ...zipper, precio: 1500 }).valid, true);
+    assert.equal(ledger.validateMaterialForm({ ...cotton, precio: 13000 }).valid, true);
+    assert.equal(ledger.validateMaterialForm({ ...cottonKg, precio: 13000 }).valid, true);
+    assert.equal(ledger.materialUnitRate(unit).amount, 200);
+    assert.equal(ledger.materialUnitRate(cotton).amount, 13);
+    assert.equal(ledger.materialUnitRate(cottonKg).amount, 13);
+    assert.equal(ledger.materialUnitRate(fabric).amount, 12500 / 1.2);
+    assert.equal(ledger.materialUnitRate(zipper).amount, 15);
+    assert.equal(ledger.materialFormDefinition({ unidad: 'm', largo: 100, ancho: 120 }).mode, 'area');
+    assert.equal(ledger.materialFormDefinition({ unidad: 'cm', largo: 100, ancho: 0 }).mode, 'length');
+});
+
+test('new gram and kilogram package purchases store base grams and total package value', () => {
+    assert.deepEqual(ledger.newPackagePurchase({ unidad: 'g', contenidoUnidad: 1000, precio: 13000 }, 2), {
+        cantidad: 2000, paquetes: 2, contenidoPorPresentacion: 1000, unidadPresentacion: 'g', valor: 26000
+    });
+    assert.deepEqual(ledger.newPackagePurchase({ unidad: 'kg', contenidoUnidad: 1, precio: 13000 }, 2), {
+        cantidad: 2000, paquetes: 2, contenidoPorPresentacion: 1, unidadPresentacion: 'kg', valor: 26000
+    });
+});
+
+test('historical gram package purchases are audited without rewriting movements', () => {
+    const materials = [{ codigo: 'ALGODON', unidad: 'g', contenidoUnidad: 1000, precio: 13000 }];
+    const movements = [{ id: 'old-1', type: 'compraMP', codigo: 'ALGODON', cantidad: 2000, valor: 26000 }];
+    const before = structuredClone(movements);
+    assert.deepEqual(ledger.auditPackagePurchases(materials, movements), []);
+    movements[0].valor = 26000000;
+    const flagged = ledger.auditPackagePurchases(materials, movements);
+    assert.equal(flagged.length, 1);
+    assert.equal(flagged[0].expectedValue, 26000);
+    assert.deepEqual(movements, [{ ...before[0], valor: 26000000 }]);
+});
+
+test('special material code typo suggestions never substitute a material automatically', () => {
+    assert.equal(ledger.suggestSpecialMaterialCode('AGODON'), 'ALGODON');
+    assert.equal(ledger.suggestSpecialMaterialCode('ALGODON'), 'ALGODON');
+    assert.equal(ledger.suggestSpecialMaterialCode('TELA ALGODON'), '');
+});
+
 test('finished-product stock and available stock reconcile through consignments and returns', () => {
     const movements = [
         { id: 'entry', type: 'entradaPT', codigo: 'PT-1', cantidad: 10, fecha: '2026-12-01' },
