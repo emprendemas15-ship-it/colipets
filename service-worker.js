@@ -1,4 +1,4 @@
-const CACHE_NAME = 'colipets-shell-v49';
+const CACHE_NAME = 'colipets-shell-v50';
 const APP_SHELL = [
     './',
     './index.html',
