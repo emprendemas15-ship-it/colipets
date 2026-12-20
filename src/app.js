@@ -110,6 +110,7 @@
       window.erpPurchaseRecalculate=form=>{
         const code=form?.elements.namedItem('codigo')?.value||'',item=mpItem(code)||nofab.find(p=>p.codigo===code&&!p.archived),value=form?.elements.namedItem('valor'),quantity=form?.elements.namedItem('cantidad');
         if(value&&value.dataset.catalogAuto==='1')value.value=(Math.max(0,num(quantity?.value))*(item?(mpItem(code)?num(item.precio):num(item.costo)):0)).toFixed(2);
+        const paid=form?.elements.namedItem('pagado');if(paid?.dataset.totalAuto==='1')paid.value=value?.value||'0';
       };
       function renderMobileDashboard(){const meta={cotizar:['Q','Crear y consultar cotizaciones'],productos:['PT','Productos terminados y stock'],materias:['MP','Catálogo de materias primas'],conteo:['CF','Conteo físico y ajustes'],produccion:['+','Entradas de producto terminado'],ventas:['V','Registrar y consultar ventas'],gastos:['−','Gastos y compras'],costos:['C','Calcular y consultar costos'],creditos:['$','Créditos, abonos y devoluciones'],clientes:['CL','Directorio y saldos de clientes'],nofab:['NP','Costos no producidos'],consignacion:['CO','Entregas y liquidaciones'],balance:['B','Cierre y balance mensual']};return `<section class="dashboard-home space-y-4"><header class="dashboard-welcome rounded-2xl bg-gradient-to-r from-indigo-950 to-indigo-700 p-4 text-white"><p class="text-[10px] font-black uppercase tracking-[.18em] text-indigo-200">COLIPETS · INICIO</p><h2 class="mt-1 text-xl font-black">Módulos de trabajo</h2><p class="mt-1 text-xs text-indigo-100">Selecciona una sección para comenzar.</p></header><div id="dashboardModuleGrid" aria-label="Módulos COLIPETS">${nav.map(([id,title])=>{const [badge,desc]=meta[id]||['•',title];return `<button type="button" onclick="erpView('${id}')" class="dashboard-module-card flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm"><span class="dashboard-module-icon grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-indigo-100 text-sm font-black text-indigo-900">${badge}</span><span class="min-w-0 flex-1"><strong class="block text-xs font-black text-slate-900">${title}</strong><small class="mt-1 block text-[11px] text-slate-500">${desc}</small></span><span class="dashboard-module-arrow text-lg font-bold text-indigo-700">→</span></button>`}).join('')}</div><p class="dashboard-data-note text-center text-[10px] text-slate-500">Los registros se guardan en este dispositivo.</p></section>`;}
       function renderGuide(){return `<div class="erp-guide"><div class="erp-guide-hero"><p>MANUAL R&Aacute;PIDO</p><h2>C&oacute;mo registrar en COLIPETS</h2><p>Siga el orden de cada proceso. El cat&aacute;logo crea referencias; solo los movimientos confirmados afectan existencias o caja.</p></div><div class="erp-guide-grid">${[
@@ -188,7 +189,7 @@
             type?.addEventListener('change',()=>window.erpCatalogChanged(type));
           }
           if(submit==='erpGasto'){
-            const code=form.elements.namedItem('codigo'),label=code?.closest('label'),quantity=form.elements.namedItem('cantidad'),value=form.elements.namedItem('valor'),category=form.elements.namedItem('categoria'),detail=form.elements.namedItem('detalle');
+            const code=form.elements.namedItem('codigo'),label=code?.closest('label'),quantity=form.elements.namedItem('cantidad'),value=form.elements.namedItem('valor'),paid=form.elements.namedItem('pagado'),category=form.elements.namedItem('categoria'),detail=form.elements.namedItem('detalle');
             if(code&&label){
               label.textContent='Código MP o producto para reventa (vacío = gasto operativo)';
               const selector=document.createElement('select');selector.name='codigo';selector.className='mt-1 w-full rounded border p-2';selector.innerHTML='<option value="">Gasto operativo sin código</option>'+mp.filter(x=>!x.archived).map(x=>`<option value="${esc(x.codigo)}">${esc(x.codigo)} · ${esc(x.detalle)} · MP</option>`).join('')+nofab.filter(x=>!x.archived).map(x=>`<option value="${esc(x.codigo)}">${esc(x.codigo)} · ${esc(x.detalle)} · reventa</option>`).join('');
@@ -196,7 +197,8 @@
               label.append(selector);
             }
             if(quantity){quantity.min='0.01';if(num(quantity.value)<=0)quantity.value='1';quantity.addEventListener('input',()=>window.erpPurchaseRecalculate(form));}
-            if(value){value.min='0.01';value.required=true;value.addEventListener('input',()=>{value.dataset.catalogAuto='0';});}
+            if(value){value.min='0.01';value.required=true;value.addEventListener('input',()=>{value.dataset.catalogAuto='0';if(paid?.dataset.totalAuto==='1')paid.value=value.value;});}
+            if(paid){paid.min='0';paid.value=value?.value||'0';paid.dataset.totalAuto='1';paid.addEventListener('input',()=>{paid.dataset.totalAuto='0';});}
             if(detail)detail.required=true;
             if(category)category.required=true;
           }
@@ -379,7 +381,7 @@
         try{const raw=String(material.unidad||'unidad').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''),unit=/^cm|centimet/.test(raw)?'cm':/^m|metro/.test(raw)?'m':/^g|gramo/.test(raw)?'g':/^kg|kilo/.test(raw)?'kg':'unidad',rate=ledgerRules.materialUnitRate({...material,unidad:unit},String(material.codigo||'').trim().toUpperCase()==='CIERRE'?'length':'');return `${moneyRate(rate.amount)} / ${rate.unit}`;}
         catch{return 'Falta dato';}
       }
-      window.erpMPCodeChanged=input=>{input.value=input.value.toUpperCase().replace(/\s+/g,'');const form=input.form,hint=form?.querySelector('[data-mp-code-hint]'),exists=mp.some(item=>String(item.codigo).toUpperCase()===input.value);if(!hint)return;const suggestion=ledgerRules.suggestSpecialMaterialCode(input.value);if(suggestion&&suggestion!==input.value){hint.className='text-xs text-amber-700';hint.textContent=`¿Quisiste decir ${suggestion}? COSTOS busca estos materiales por código exacto.`;}else if(exists){hint.className='text-xs text-slate-600';hint.textContent='Material existente';}else{hint.className='text-xs text-slate-600';hint.textContent=input.value?'Material nuevo':'';}};
+      window.erpMPCodeChanged=input=>{input.value=input.value.toUpperCase().replace(/\s+/g,'');const form=input.form,hint=form?.querySelector('[data-mp-code-hint]'),exists=mp.some(item=>!item.archived&&String(item.codigo).toUpperCase()===input.value);if(!hint)return;const suggestion=ledgerRules.suggestSpecialMaterialCode(input.value);if(suggestion&&suggestion!==input.value){hint.className='text-xs text-amber-700';hint.textContent=`¿Quisiste decir ${suggestion}? COSTOS busca estos materiales por código exacto.`;}else if(exists){hint.className='text-xs text-slate-600';hint.textContent='Material existente';}else{hint.className='text-xs text-slate-600';hint.textContent=input.value?'Material nuevo':'';}};
       window.erpMPUnitChanged=form=>{
         if(!form)return;const unit=form.elements.namedItem('unidad')?.value||'unidad',slot=form.querySelector('[data-mp-dynamic-fields]'),price=form.elements.namedItem('precio'),priceLabel=form.querySelector('[data-mp-price-label]');if(!slot||!price)return;
         const modeControl=form.elements.namedItem('measurementMode'),requested=modeControl?.value||'',data={unidad:unit,measurementMode:requested,largo:form.elements.namedItem('largo')?.value,ancho:form.elements.namedItem('ancho')?.value};
@@ -411,7 +413,7 @@
           if((hasMovements||hasCosts)&&!window.confirm(`Este material tiene movimientos o costeos guardados. Cambiar su unidad puede afectar cómo se interpretan usos nuevos. ¿Guardar el cambio de ${originalUnit} a ${unitControl.value}?`)){form.dataset.submitted='0';return;}
         }
         act(()=>{
-          const d=data(e),code=String(d.codigo||'').toUpperCase().replace(/\s+/g,''),opening=num(d.cantidadInicial),prior=mp.find(item=>item.codigo===code),validation=ledgerRules.validateMaterialForm(d,{allowIncomplete:Boolean(prior&&form.dataset.mpEditIncomplete==='1')});
+          const d=data(e),code=String(d.codigo||'').toUpperCase().replace(/\s+/g,''),opening=num(d.cantidadInicial),prior=mp.find(item=>!item.archived&&item.codigo===code),validation=ledgerRules.validateMaterialForm(d,{allowIncomplete:Boolean(prior&&form.dataset.mpEditIncomplete==='1')});
           if(!code||!validation.valid)throw Error(validation.errors.join(' '));
           if(opening<0)throw Error('La cantidad inicial debe ser igual o mayor que cero.');
           if(opening>0&&(prior||mov.some(movement=>movement.codigo===code)))throw Error('La cantidad inicial solo se registra al crear un material sin movimientos; para corregir stock use conciliación de inventario.');
@@ -1136,7 +1138,9 @@ window.erpClearPlanMaterialError=field=>{field?.removeAttribute('aria-invalid');
           if(!form.checkValidity()){form.reportValidity();return;}
           const d=Object.fromEntries(new FormData(form)),code=String(d.codigo||'').trim().toUpperCase(),value=num(d.valor),paid=num(d.pagado);
           validateMovementDate(d.fecha||defaultMovementDate());
-          if(value<=0||paid<0||paid>value||!d.detalle.trim())throw Error('Complete el detalle y un valor total mayor que cero; el pago no puede superar el total.');
+          if(!String(d.detalle||'').trim())throw Error('Escriba el detalle de la compra o gasto.');
+          if(value<=0)throw Error('Ingrese un valor total mayor que cero.');
+          if(paid<0||paid>value)throw Error('El valor pagado no puede ser negativo ni superar el valor total.');
           if(code){if(!mpItem(code)&&!nofab.some(p=>p.codigo===code&&!p.archived))throw Error('Seleccione una materia prima o producto de reventa existente.');requireQty(num(d.cantidad));}
           else if(!d.categoria)throw Error('Seleccione la categoría del gasto.');
           erpGastoValidatedBase(e);
