@@ -1468,6 +1468,7 @@ window.erpClearPlanMaterialError=field=>{field?.removeAttribute('aria-invalid');
           const data=new FormData(editForm),code=String(data.get('codigo')||'').trim().toUpperCase(),detail=String(data.get('detalle')||'').trim();
           if([...pt,...nofab].some(product=>String(product.codigo).toUpperCase()===code)){showMessage('Ese código ya existe. Los códigos deben ser únicos.');return;}
           pt.push({codigo:code,detalle:detail,tipoCatalogo:'Fabricado',tipo:'fabricado',costo:0,mayorista:0,publico:0});
+          const tombstoneKey='colipets_sync_tombstones_v1',tombstones=read(tombstoneKey)||[],remainingTombstones=tombstones.filter(item=>!(item.key===keys.pt&&String(item.identity||'').toUpperCase()===code));if(remainingTombstones.length!==tombstones.length)write(tombstoneKey,remainingTombstones);
           save();render('productos');showMessage('Producto '+code+' creado.');return;
         }
         event.preventDefault();
