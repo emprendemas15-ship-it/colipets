@@ -123,8 +123,9 @@
         for (const tombstone of tombstones) {
             if (!tombstone || typeof tombstone.key !== 'string' || typeof tombstone.identity !== 'string') continue;
             if (!appStateKey(tombstone.key) || tombstone.key === tombstonesKey) continue;
-            if (!deletedByKey.has(tombstone.key)) deletedByKey.set(tombstone.key, new Set());
-            deletedByKey.get(tombstone.key).add(tombstone.identity);
+            if (!deletedByKey.has(tombstone.key)) deletedByKey.set(tombstone.key, new Map());
+            const deletedAt=Date.parse(tombstone.deletedAt)||0,prior=deletedByKey.get(tombstone.key).get(tombstone.identity)||0;
+            deletedByKey.get(tombstone.key).set(tombstone.identity,Math.max(prior,deletedAt));
         }
 
         if (!deletedByKey.size) return state;
@@ -132,7 +133,12 @@
         for (const [key, values] of Object.entries(state)) {
             const deletedIdentities = deletedByKey.get(key);
             if (!deletedIdentities || !Array.isArray(values)) continue;
-            filtered[key] = values.filter(value => !deletedIdentities.has(itemIdentity(value, key)));
+            filtered[key] = values.filter(value => {
+                const deletedAt=deletedIdentities.get(itemIdentity(value,key));
+                if(deletedAt===undefined)return true;
+                const createdAt=Date.parse(value?.createdAt||value?.created_at)||0;
+                return createdAt>deletedAt;
+            });
         }
         return filtered;
     }
@@ -217,7 +223,7 @@
         await loadScript('./src/legacy/clean-baseline.js?v=46');
         await loadScript('./src/legacy/original-calculator.js');
         if (document.readyState === 'complete' && typeof window.onload === 'function') window.onload();
-        await loadScript('./src/app.js?v=55');
+        await loadScript('./src/app.js?v=56');
         if (document.readyState === 'complete') window.dispatchEvent(new Event('load'));
         appLoaded = true;
         authPanel.hidden = true;

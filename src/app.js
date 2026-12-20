@@ -429,7 +429,7 @@
           const unit=d.unidad||'unidad',areaUnit=unit==='cm'||unit==='m',weightUnit=unit==='g'||unit==='kg',mode=validation.definition.mode;
           const record={detalle:String(d.detalle||'').trim(),precio:num(d.precio),largo:areaUnit?num(d.largo):0,ancho:areaUnit&&mode==='area'?num(d.ancho):0,unidad:unit,contenidoUnidad:weightUnit?num(d.contenidoUnidad):0};
           if(prior){Object.assign(prior,record);if((unit==='unidad'||weightUnit&&record.contenidoUnidad>0||areaUnit&&record.largo>0&&(mode==='length'||record.ancho>0)))delete prior.unitDimensionsAmbiguous;}
-          else mp.push({codigo:code,...record});
+          else mp.push({codigo:code,...record,createdAt:new Date().toISOString()});
           const tombstoneKey='colipets_sync_tombstones_v1',tombstones=read(tombstoneKey)||[],remainingTombstones=tombstones.filter(item=>!(item.key===keys.mp&&String(item.identity||'').toUpperCase()===code));if(remainingTombstones.length!==tombstones.length)write(tombstoneKey,remainingTombstones);
           if(opening>0)addMove({type:'saldoInicialMP',codigo:code,cantidad:opening,valor:0,fecha:fechaLocal(),comentario:'Conteo inicial registrado al crear materia prima',operationId:d._operationId});
           inventarioMP=mp;actualizarSelectsMP();calcularTodo();render('materias');
