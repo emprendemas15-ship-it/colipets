@@ -103,6 +103,10 @@
             !Array.isArray(localValue) && !Array.isArray(cloudValue)) {
             const merged = { ...localValue };
             for (const [property, value] of Object.entries(cloudValue)) {
+                if (property === 'void') {
+                    merged.void = Boolean(merged.void || value);
+                    continue;
+                }
                 merged[property] = Object.hasOwn(merged, property)
                     ? mergeValue(merged[property], value, property)
                     : value;
@@ -133,6 +137,15 @@
         return filtered;
     }
 
+    function applyReversalState(state) {
+        const movements = state['taller_movimientos_v1'];
+        if (!Array.isArray(movements)) return state;
+        const reversedIds = new Set(movements.filter(item => item && item.type === 'anulacion' && !item.void)
+            .flatMap(item => Array.isArray(item.reversedMovementIds) ? item.reversedMovementIds : []));
+        if (!reversedIds.size) return state;
+        return { ...state, 'taller_movimientos_v1': movements.map(item => reversedIds.has(item.id) ? { ...item, void: true } : item) };
+    }
+
     function mergeState(localState, cloudState, cloudIsAuthoritative = false) {
         const merged = { ...localState };
         for (const [key, cloudValue] of Object.entries(cloudState || {})) {
@@ -144,7 +157,7 @@
                 ? mergeValue(merged[key], cloudValue, key)
                 : cloudValue;
         }
-        return applyTombstones(merged);
+        return applyReversalState(applyTombstones(merged));
     }
 
     function storeLocalState(state, replace = false) {
@@ -204,7 +217,7 @@
         await loadScript('./src/legacy/clean-baseline.js?v=46');
         await loadScript('./src/legacy/original-calculator.js');
         if (document.readyState === 'complete' && typeof window.onload === 'function') window.onload();
-        await loadScript('./src/app.js?v=51');
+        await loadScript('./src/app.js?v=53');
         if (document.readyState === 'complete') window.dispatchEvent(new Event('load'));
         appLoaded = true;
         authPanel.hidden = true;
